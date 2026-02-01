@@ -191,12 +191,8 @@ const FixlyLogo = ({ className }: { className?: string }) => (
       <WrenchIcon className="h-7 w-7 -rotate-3 text-white" />
     </div>
     <div className="flex flex-col text-left">
-      <span className="font-display text-2xl font-bold tracking-tight text-[var(--text)]">
-        Fixly
-      </span>
-      <span className="mt-1 text-[10px] leading-none font-bold tracking-[0.2em] text-[var(--accent)] uppercase opacity-80">
-        Handyman AI
-      </span>
+      <span className="font-display text-2xl font-bold tracking-tight text-[var(--text)]"></span>
+      <span className="mt-1 text-[10px] leading-none font-bold tracking-[0.2em] text-[var(--accent)] uppercase opacity-80"></span>
     </div>
   </div>
 );

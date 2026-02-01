@@ -230,7 +230,7 @@ export default function HelpPage() {
                     </p>
                     <Button
                       variant="outline"
-                      className="mt-8"
+                      className="w-full bg-[var(--accent)] text-black hover:bg-[var(--accent-soft)]"
                       onClick={() => setFormState("idle")}
                     >
                       Send another message

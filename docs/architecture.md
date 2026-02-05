@@ -62,6 +62,11 @@ UI uses Convex directly (not via `/api/ai`) for history:
 - Write messages:
   - Some flows use `appendMessages`, others use `appendUserMessage` / `appendAssistantMessage`
 
+### Server-side conversation context
+
+`/api/ai` stores each user + assistant message in Convex and rebuilds context from
+the most recent messages instead of receiving full history from the client.
+
 ### Protected pages
 
 - `middleware.ts` protects `/tasks/*` using Convex Auth session state.

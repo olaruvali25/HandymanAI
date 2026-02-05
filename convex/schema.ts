@@ -87,6 +87,13 @@ const schema = defineSchema({
     actions: v.optional(v.array(chatMessageActionValidator)),
     createdAt: v.number(),
   }).index("by_thread_createdAt", ["threadId", "createdAt"]),
+  conversations: defineTable({
+    userId: v.optional(v.string()),
+    conversationId: v.string(),
+    role: chatMessageRoleValidator,
+    content: v.string(),
+    createdAt: v.number(),
+  }).index("by_conversation_createdAt", ["conversationId", "createdAt"]),
   creditCharges: defineTable({
     actorType: v.union(v.literal("user"), v.literal("anonymous")),
     userId: v.optional(v.id("users")),

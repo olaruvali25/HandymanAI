@@ -322,16 +322,18 @@ const extractText = (message: ThreadMessage) => {
     .join("\n");
 };
 
-const buildPayloadMessages = (messages: readonly ThreadMessage[]) => {
-  return messages
-    .filter(
-      (message) => message.role === "user" || message.role === "assistant",
-    )
-    .map((message) => ({
-      role: message.role,
-      content: extractText(message).trim(),
-    }))
-    .filter((message) => message.content.length > 0);
+const getLastUserMessage = (messages: readonly ThreadMessage[]) => {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (message?.role !== "user") continue;
+    const content = extractText(message).trim();
+    const id =
+      message && typeof message === "object" && "id" in message
+        ? String((message as { id?: string }).id ?? "")
+        : "";
+    return { content, id };
+  }
+  return { content: "", id: "" };
 };
 
 const buildHistoryContent = (
@@ -363,6 +365,7 @@ const createChatAdapter = (options?: {
   onMessageActions?: (actions: MessageActions | null) => void;
   anonymousId?: string | null;
   threadId?: string | null;
+  ensureThreadId?: (messageText: string | null) => Promise<string | null>;
   uploadAttachments?: (
     parts: Array<{ type: "image"; image: string; filename?: string }>,
     messageId?: string,
@@ -375,10 +378,8 @@ const createChatAdapter = (options?: {
 }): ChatModelAdapter => ({
   async *run({ messages, abortSignal }) {
     options?.onMessageActions?.(null);
-    const payload = buildPayloadMessages(messages);
-    const lastUserMessage = [...payload]
-      .reverse()
-      .find((message) => message.role === "user")?.content;
+    const { content: lastUserMessage, id: lastUserMessageId } =
+      getLastUserMessage(messages);
     const fallbackLocale =
       typeof navigator !== "undefined" && navigator.language
         ? navigator.language
@@ -425,15 +426,24 @@ const createChatAdapter = (options?: {
           throw new Error("ATTACHMENTS_FAILED");
         }
       }
+      const conversationId =
+        options?.threadId ??
+        (options?.ensureThreadId
+          ? await options.ensureThreadId(lastUserMessage || null)
+          : null);
+      if (!conversationId) {
+        throw new Error("Missing conversationId");
+      }
       const response = await fetch("/api/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: payload,
+          conversationId,
+          message: lastUserMessage,
+          turnId: lastUserMessageId || undefined,
           userCountry,
           userLanguage: locale,
           threadContext: "web-chat",
-          threadId: options?.threadId ?? undefined,
           anonymousId: options?.anonymousId ?? undefined,
           attachments:
             messages[messages.length - 1]?.role === "user" &&
@@ -1692,6 +1702,7 @@ export default function GrokThread({
   const [activeThreadId, setActiveThreadId] = useState<string | null>(
     initialThreadId,
   );
+  const threadCreatePromiseRef = useRef<Promise<string> | null>(null);
   const lastNotifiedThreadRef = useRef<string | null>(initialThreadId ?? null);
   const [resetThreadToken, setResetThreadToken] = useState(0);
   const notifyThreadChange = useCallback(
@@ -1808,6 +1819,55 @@ export default function GrokThread({
     },
     [queryClient],
   );
+  const createGuestChatId = buildGuestChatId;
+  const ensureThreadId = useCallback(
+    async (messageText: string | null) => {
+      if (activeThreadId) {
+        return activeThreadId;
+      }
+      if (threadCreatePromiseRef.current) {
+        return threadCreatePromiseRef.current;
+      }
+      let resolvedGuestChatId = guestChatId;
+      if (
+        !isAuthenticated &&
+        !resolvedGuestChatId &&
+        typeof window !== "undefined"
+      ) {
+        const created = createGuestChatId();
+        localStorage.setItem("fixly_guest_chat_id", created);
+        setGuestChatId(created);
+        resolvedGuestChatId = created;
+      }
+      const titleSource = messageText?.trim() || "Chat";
+      const title =
+        titleSource.split("\n")[0].slice(0, 48) || "New repair chat";
+      const promise = createThread({
+        title,
+        guestChatId: isAuthenticated
+          ? undefined
+          : (resolvedGuestChatId ?? undefined),
+      })
+        .then((threadId) => {
+          setActiveThreadId(threadId);
+          return String(threadId);
+        })
+        .finally(() => {
+          threadCreatePromiseRef.current = null;
+        });
+      threadCreatePromiseRef.current = promise;
+      return promise;
+    },
+    [
+      activeThreadId,
+      createGuestChatId,
+      createThread,
+      guestChatId,
+      isAuthenticated,
+      setActiveThreadId,
+      setGuestChatId,
+    ],
+  );
   const chatAdapter = useMemo(
     () =>
       // eslint-disable-next-line react-hooks/refs
@@ -1818,6 +1878,7 @@ export default function GrokThread({
         onMessageActions: setMessageActions,
         anonymousId: guestChatId,
         threadId: activeThreadId,
+        ensureThreadId,
         uploadAttachments,
         getRegisteredAttachments,
         registerAttachments,
@@ -1825,6 +1886,7 @@ export default function GrokThread({
     [
       guestChatId,
       activeThreadId,
+      ensureThreadId,
       setEntitlementsWithSource,
       uploadAttachments,
       getRegisteredAttachments,
@@ -1832,7 +1894,6 @@ export default function GrokThread({
     ],
   );
   const runtime = useLocalRuntime(chatAdapter);
-  const createGuestChatId = buildGuestChatId;
   const showEntitlementsDebug =
     env.NEXT_PUBLIC_SHOW_ENTITLEMENTS_DEBUG ?? false;
 
@@ -2439,6 +2500,7 @@ const ChatThreadContent = ({
 
   useEffect(() => {
     if (!shouldPersistHistory) return;
+    if (activeThreadId) return;
     if (activeThreadIdRef.current) return;
     if (isCreatingThreadRef.current) return;
     const firstUserIndex = threadMessagesState.findIndex(
@@ -2500,6 +2562,7 @@ const ChatThreadContent = ({
         isCreatingThreadRef.current = false;
       });
   }, [
+    activeThreadId,
     appendMessages,
     createGuestChatId,
     createThread,

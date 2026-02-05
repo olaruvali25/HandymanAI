@@ -15,6 +15,7 @@ From `convex/schema.ts`:
 - `anonymousUsers` — legacy guest identities (pre-cookie migration)
 - `tasks` — demo CRUD feature (protected route)
 - `chatThreads` / `chatMessages` — chat history persistence for users and guests
+- `conversations` — server-side conversation context for `/api/ai`
 - `creditCharges` / `creditGrants` — legacy usage + grant tables (still retained)
 - `creditLedger` — canonical credit ledger for all credit mutations
 
@@ -37,6 +38,9 @@ For an authoritative list of tables + field types + indexes, see:
 
 - `convex/chatHistory.ts`
   - Thread + message persistence and guest → user merge logic
+
+- `convex/conversations.ts`
+  - Server-side conversation storage + recent-context query for `/api/ai`
 
 - `convex/tasks.ts`
   - Demo task list mutations/queries for authenticated users

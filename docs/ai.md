@@ -20,6 +20,24 @@ Prompt files live in `src/ai/prompts/`:
 
 `/api/ai` currently uses `scope-control.txt` + `primary.txt`.
 
+## Request payload (`/api/ai`)
+
+Clients send only the new user message; the server rebuilds context from Convex:
+
+```json
+{
+  "conversationId": "threadId",
+  "message": "User input text",
+  "turnId": "optional-client-message-id",
+  "userCountry": "US",
+  "userLanguage": "en",
+  "threadContext": "web-chat",
+  "attachments": [
+    { "name": "img.png", "type": "image/png", "size": 1234, "storageId": "..." }
+  ]
+}
+```
+
 ## Streaming protocol (`/api/ai`)
 
 When streaming is enabled, `/api/ai` responds as `text/event-stream` and emits:

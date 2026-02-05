@@ -12,6 +12,7 @@ import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
 import type * as billingConfig from "../billingConfig.js";
 import type * as chatHistory from "../chatHistory.js";
+import type * as conversations from "../conversations.js";
 import type * as creditLedger from "../creditLedger.js";
 import type * as credits from "../credits.js";
 import type * as crons from "../crons.js";
@@ -34,6 +35,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   billingConfig: typeof billingConfig;
   chatHistory: typeof chatHistory;
+  conversations: typeof conversations;
   creditLedger: typeof creditLedger;
   credits: typeof credits;
   crons: typeof crons;

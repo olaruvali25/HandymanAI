@@ -128,6 +128,20 @@ Indexes:
 
 - `by_thread_createdAt`: (`threadId`, `createdAt`)
 
+## conversations
+
+Fields:
+
+- `userId?`: string
+- `conversationId`: string
+- `role`: "user" | "assistant" | "system"
+- `content`: string
+- `createdAt`: number
+
+Indexes:
+
+- `by_conversation_createdAt`: (`conversationId`, `createdAt`)
+
 ## creditCharges
 
 Fields:

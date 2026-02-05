@@ -24,7 +24,10 @@ type IncomingMessage = {
 };
 
 type AiRequestBody = {
-  messages: IncomingMessage[];
+  conversationId?: string;
+  message?: string;
+  messages?: IncomingMessage[];
+  turnId?: string;
   userCountry?: string;
   userLanguage?: string;
   threadContext?: string;
@@ -113,43 +116,44 @@ const serializeMessages = (messages: IncomingMessage[]) => {
     .join("\n");
 };
 
-const validatePayload = (body: AiRequestBody, hasAttachments: boolean) => {
-  if (!body || !Array.isArray(body.messages)) {
+const getUserMessageText = (body: AiRequestBody) => {
+  if (typeof body.message === "string") {
+    return body.message;
+  }
+  if (!Array.isArray(body.messages)) {
+    return "";
+  }
+  for (let i = body.messages.length - 1; i >= 0; i -= 1) {
+    const message = body.messages[i];
+    if (message?.role === "user") {
+      return typeof message.content === "string" ? message.content : "";
+    }
+  }
+  return "";
+};
+
+const validatePayload = (
+  body: AiRequestBody,
+  messageText: string,
+  hasAttachments: boolean,
+) => {
+  if (!body) {
     return "Invalid payload.";
   }
 
-  if (body.messages.length === 0 && !hasAttachments) {
-    return "Invalid message count.";
+  const trimmed = messageText.trim();
+  if (trimmed.length === 0 && !hasAttachments) {
+    return "Invalid message length.";
+  }
+  if (trimmed.length > MAX_MESSAGE_LENGTH) {
+    return "Invalid message length.";
+  }
+  if (trimmed.length > MAX_TOTAL_CHARS) {
+    return "Message payload too large.";
   }
 
-  if (body.messages.length > MAX_MESSAGES) {
+  if (Array.isArray(body.messages) && body.messages.length > MAX_MESSAGES) {
     return "Invalid message count.";
-  }
-
-  let totalChars = 0;
-
-  for (const message of body.messages) {
-    if (message.role !== "user" && message.role !== "assistant") {
-      return "Invalid message role.";
-    }
-
-    if (typeof message.content !== "string") {
-      return "Invalid message content.";
-    }
-
-    const trimmed = message.content.trim();
-    if (trimmed.length === 0) {
-      if (hasAttachments) continue;
-      return "Invalid message length.";
-    }
-    if (trimmed.length > MAX_MESSAGE_LENGTH) {
-      return "Invalid message length.";
-    }
-
-    totalChars += trimmed.length;
-    if (totalChars > MAX_TOTAL_CHARS) {
-      return "Message payload too large.";
-    }
   }
 
   return null;
@@ -381,12 +385,23 @@ const buildOutOfCreditsPayload = ({
   };
 };
 
-const buildTurnId = (
-  messages: IncomingMessage[],
-  attachments: SanitizedAttachment[],
-) => {
+const buildTurnId = ({
+  conversationId,
+  messageText,
+  attachments,
+  clientTurnId,
+}: {
+  conversationId: string;
+  messageText: string;
+  attachments: SanitizedAttachment[];
+  clientTurnId?: string;
+}) => {
+  if (clientTurnId) {
+    return `${conversationId}:${clientTurnId}`;
+  }
   const payload = JSON.stringify({
-    messages,
+    conversationId,
+    messageText,
     attachments: attachments.map((attachment) => ({
       name: attachment.name,
       type: attachment.type,
@@ -457,6 +472,25 @@ type ChargeCreditsMutation = FunctionReference<
   { credits: number }
 >;
 
+type AppendConversationMutation = FunctionReference<
+  "mutation",
+  "public",
+  {
+    conversationId: string;
+    role: "user" | "assistant" | "system";
+    content: string;
+  },
+  null
+>;
+type ConversationTailQuery = FunctionReference<
+  "query",
+  "public",
+  {
+    conversationId: string;
+  },
+  Array<{ role: "user" | "assistant" | "system"; content: string }>
+>;
+
 const creditsApi = api as unknown as {
   entitlements: {
     getCreditsForActor: GetCreditsMutation;
@@ -476,6 +510,13 @@ const creditsApi = api as unknown as {
       { storageId: string },
       { url: string | null }
     >;
+  };
+};
+
+const conversationApi = api as unknown as {
+  conversations: {
+    appendConversationMessage: AppendConversationMutation;
+    getConversationTail: ConversationTailQuery;
   };
 };
 
@@ -595,12 +636,20 @@ export async function POST(req: Request) {
   }
 
   const rawAttachments = sanitizeAttachments(body?.attachments);
+  const messageText = body ? getUserMessageText(body) : "";
+  const conversationId = body?.conversationId ?? body?.threadId ?? null;
 
   const validationError = body
-    ? validatePayload(body, rawAttachments.length > 0)
+    ? validatePayload(body, messageText, rawAttachments.length > 0)
     : "Invalid payload.";
   if (validationError) {
     return NextResponse.json({ error: validationError }, { status: 400 });
+  }
+  if (!conversationId) {
+    return NextResponse.json(
+      { error: "Missing conversationId." },
+      { status: 400 },
+    );
   }
 
   const cookieHeader = req.headers.get("cookie");
@@ -639,7 +688,52 @@ export async function POST(req: Request) {
   }, 0);
   const totalCost =
     imageCount > 0 ? IMAGE_TURN_COST_PER_IMAGE * imageCount : TEXT_TURN_COST;
-  const turnId = buildTurnId(body.messages, attachments);
+  const normalizedMessageText = messageText.trim();
+  const turnId = buildTurnId({
+    conversationId,
+    messageText: normalizedMessageText,
+    attachments,
+    clientTurnId: body?.turnId,
+  });
+
+  try {
+    await fetchMutation(
+      conversationApi.conversations.appendConversationMessage,
+      {
+        conversationId,
+        role: "user",
+        content: normalizedMessageText,
+      },
+      token ? { token } : {},
+    );
+  } catch (error) {
+    console.error("[ai] conversation store error:", error);
+    return NextResponse.json(
+      { error: "Failed to store conversation message." },
+      { status: 500 },
+    );
+  }
+
+  let contextMessages: IncomingMessage[] = [];
+  try {
+    const storedMessages = await fetchQuery(
+      conversationApi.conversations.getConversationTail,
+      { conversationId },
+      token ? { token } : {},
+    );
+    contextMessages = storedMessages.flatMap((message) => {
+      if (message.role !== "user" && message.role !== "assistant") {
+        return [];
+      }
+      return [{ role: message.role, content: message.content }];
+    });
+  } catch (error) {
+    console.error("[ai] conversation load error:", error);
+    return NextResponse.json(
+      { error: "Failed to load conversation context." },
+      { status: 500 },
+    );
+  }
 
   let currentCredits = 0;
   try {
@@ -665,7 +759,7 @@ export async function POST(req: Request) {
           turnId,
           cost: totalCost,
           minimumCredits: totalCost,
-          threadId: body.threadId,
+          threadId: conversationId,
         },
         token ? { token } : {},
       ),
@@ -698,26 +792,36 @@ export async function POST(req: Request) {
         {
           anonymousId: creditsActorId,
           turnId,
-          threadId: body.threadId,
+          threadId: conversationId,
         },
         token ? { token } : {},
       );
     } catch {}
 
-    if (body.threadId) {
-      try {
-        await fetchMutation(
-          api.chatHistory.appendAssistantMessage,
-          {
-            threadId: body.threadId as Id<"chatThreads">,
-            anonymousId: guestChatId ?? undefined,
-            contentText: assistantMessage,
-            actions,
-          },
-          token ? { token } : {},
-        );
-      } catch {}
-    }
+    try {
+      await fetchMutation(
+        conversationApi.conversations.appendConversationMessage,
+        {
+          conversationId,
+          role: "assistant",
+          content: assistantMessage,
+        },
+        token ? { token } : {},
+      );
+    } catch {}
+
+    try {
+      await fetchMutation(
+        api.chatHistory.appendAssistantMessage,
+        {
+          threadId: conversationId as Id<"chatThreads">,
+          anonymousId: guestChatId ?? undefined,
+          contentText: assistantMessage,
+          actions,
+        },
+        token ? { token } : {},
+      );
+    } catch {}
 
     const entitlements = buildClientEntitlements({
       userHasAccount,
@@ -760,7 +864,7 @@ export async function POST(req: Request) {
     userHasAccount,
     credits: creditsRemaining,
   });
-  const threadId = body.threadId ?? null;
+  const threadId = conversationId;
   const basePrimaryModel = PRIMARY_MODEL;
   const primaryModel =
     attachments.length > 0 && !/gpt-4|4o/i.test(basePrimaryModel)
@@ -811,9 +915,7 @@ export async function POST(req: Request) {
 
   if (STREAMING_DISABLED) {
     try {
-      const lastUserMessage =
-        [...body!.messages].reverse().find((m) => m.role === "user")?.content ??
-        "";
+      const lastUserMessage = normalizedMessageText;
       const shouldRecomputeScope =
         !threadId ||
         hasScopeCues(lastUserMessage) ||
@@ -831,7 +933,7 @@ export async function POST(req: Request) {
           `THREAD_CONTEXT: ${body!.threadContext ?? "unknown"}`,
           `CAPABILITIES: voice=${clientEntitlements.capabilities.voice ? "yes" : "no"}, photos=${clientEntitlements.capabilities.photos ? "yes" : "no"}, linksVisuals=${clientEntitlements.capabilities.linksVisuals ? "yes" : "no"}`,
           "MESSAGES:",
-          serializeMessages(body!.messages),
+          serializeMessages(contextMessages),
         ].join("\n");
 
         const scopeResponse = await openai.responses.create({
@@ -873,7 +975,7 @@ export async function POST(req: Request) {
           ? `ATTACHMENTS: ${attachments.length} image(s) included.`
           : null,
         "MESSAGES:",
-        serializeMessages(body!.messages),
+        serializeMessages(contextMessages),
       ]
         .filter(Boolean)
         .join("\n");
@@ -898,6 +1000,21 @@ export async function POST(req: Request) {
         ],
       });
       const outputText = getResponseOutputText(primaryResponse);
+      if (outputText) {
+        try {
+          await fetchMutation(
+            conversationApi.conversations.appendConversationMessage,
+            {
+              conversationId,
+              role: "assistant",
+              content: outputText,
+            },
+            token ? { token } : {},
+          );
+        } catch (error) {
+          console.error("[ai] conversation append error:", error);
+        }
+      }
       logEvent("[ai] primary end", { ms: Date.now() - primaryStart });
       logEvent("[ai] response json");
 
@@ -929,9 +1046,7 @@ export async function POST(req: Request) {
       sendEvent("meta", { entitlements: clientEntitlements });
 
       try {
-        const lastUserMessage =
-          [...body!.messages].reverse().find((m) => m.role === "user")
-            ?.content ?? "";
+        const lastUserMessage = normalizedMessageText;
         const shouldRecomputeScope =
           !threadId ||
           hasScopeCues(lastUserMessage) ||
@@ -949,7 +1064,7 @@ export async function POST(req: Request) {
             `THREAD_CONTEXT: ${body!.threadContext ?? "unknown"}`,
             `CAPABILITIES: voice=${clientEntitlements.capabilities.voice ? "yes" : "no"}, photos=${clientEntitlements.capabilities.photos ? "yes" : "no"}, linksVisuals=${clientEntitlements.capabilities.linksVisuals ? "yes" : "no"}`,
             "MESSAGES:",
-            serializeMessages(body!.messages),
+            serializeMessages(contextMessages),
           ].join("\n");
 
           const scopeResponse = await openai.responses.create({
@@ -991,7 +1106,7 @@ export async function POST(req: Request) {
             ? `ATTACHMENTS: ${attachments.length} image(s) included.`
             : null,
           "MESSAGES:",
-          serializeMessages(body!.messages),
+          serializeMessages(contextMessages),
         ]
           .filter(Boolean)
           .join("\n");
@@ -1017,10 +1132,12 @@ export async function POST(req: Request) {
           ],
         });
 
+        let assistantText = "";
         for await (const event of primaryStream) {
           if (event.type === "response.output_text.delta") {
             const textDelta = event.delta ?? "";
             if (textDelta) {
+              assistantText += textDelta;
               sendEvent("delta", { text: textDelta });
             }
           }
@@ -1031,6 +1148,21 @@ export async function POST(req: Request) {
           ) {
             logEvent("[ai] primary end", { ms: Date.now() - primaryStart });
             logEvent("[ai] response stream");
+            if (assistantText) {
+              try {
+                await fetchMutation(
+                  conversationApi.conversations.appendConversationMessage,
+                  {
+                    conversationId,
+                    role: "assistant",
+                    content: assistantText,
+                  },
+                  token ? { token } : {},
+                );
+              } catch (error) {
+                console.error("[ai] conversation append error:", error);
+              }
+            }
             sendEvent("done", {});
             controller.close();
             return;

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Sans, Sora } from "next/font/google";
 import { ConvexAuthNextjsServerProvider } from "@convex-dev/auth/nextjs/server";
 import ConvexClientProvider from "@/components/convex-client-provider";
-import Navbar from "@/components/Navbar";
+import { AppShell } from "@/components/layout/AppShell";
 import "./globals.css";
 
 const plexSans = IBM_Plex_Sans({
@@ -39,12 +39,9 @@ export default async function RootLayout({
       >
         <ConvexAuthNextjsServerProvider storageNamespace="handymanai">
           <ConvexClientProvider>
-            <div className="flex min-h-screen flex-col bg-[var(--bg)]">
-              <Navbar />
-              <main className="relative flex min-h-0 flex-1 flex-col">
-                {children}
-              </main>
-            </div>
+            <AppShell>
+              {children}
+            </AppShell>
           </ConvexClientProvider>
         </ConvexAuthNextjsServerProvider>
       </body>

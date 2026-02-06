@@ -35,6 +35,8 @@ import {
   type ThreadUserMessagePart,
   type ThreadMessage,
 } from "@assistant-ui/react";
+import { UserMessage, AssistantMessage } from "./message-components";
+import { ContextPanel } from "@/components/layout/context-panel/ContextPanel";
 import {
   Sidebar,
   SidebarContent,
@@ -191,8 +193,12 @@ const FixlyLogo = ({ className }: { className?: string }) => (
       <WrenchIcon className="h-7 w-7 -rotate-3 text-white" />
     </div>
     <div className="flex flex-col text-left">
-      <span className="font-display text-2xl font-bold tracking-tight text-[var(--text)]"></span>
-      <span className="mt-1 text-[10px] leading-none font-bold tracking-[0.2em] text-[var(--accent)] uppercase opacity-80"></span>
+      <span className="font-display text-2xl font-bold tracking-tight text-[var(--text)]">
+        Fixly
+      </span>
+      <span className="mt-1 text-[10px] leading-none font-bold tracking-[0.2em] text-[var(--accent)] uppercase opacity-80">
+        Repair OS
+      </span>
     </div>
   </div>
 );
@@ -205,12 +211,12 @@ const EmptyStateHero = ({
   <div className="animate-in fade-in zoom-in relative z-10 flex flex-col items-center justify-center px-6 text-center duration-700">
     <FixlyLogo className="mb-12" />
     <h1 className="font-display max-w-xl text-4xl leading-tight font-semibold text-[var(--text)] md:text-5xl">
-      What can I help you <span className="text-[var(--accent)]">fix</span>{" "}
-      today?
+      Start a repair session with{" "}
+      <span className="text-[var(--accent)]">real guidance</span>.
     </h1>
     <p className="mt-6 max-w-lg text-lg text-[var(--muted)] opacity-80">
-      Snap a photo or describe the issue. From leaky faucets to broken
-      appliances, {"I'm"} here to guide you.
+      Describe the issue or add a photo. Fixly will organize the plan, steps,
+      and safety checks for you.
     </p>
 
     <div className="mt-12 flex flex-wrap justify-center gap-3 opacity-90">
@@ -251,11 +257,49 @@ const ThreadMessageSkeleton = ({ isUser }: { isUser?: boolean }) => (
 );
 
 const ThreadLoadingState = () => (
-  <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pt-4 pb-6">
+  <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 pt-4 pb-6">
     <ThreadMessageSkeleton isUser />
     <ThreadMessageSkeleton />
     <ThreadMessageSkeleton isUser />
     <ThreadMessageSkeleton />
+  </div>
+);
+
+const MobileContextStrip = () => (
+  <div className="px-4 pt-4">
+    <div className="glass-panel rounded-2xl p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--muted)]">
+            Repair Brief
+          </p>
+          <p className="mt-1 text-sm text-white">
+            Problem summary will appear here.
+          </p>
+        </div>
+        <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs text-[var(--text-dim)]">
+          Active
+        </span>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2 text-xs text-[var(--muted)]">
+        <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1">
+          Category: Pending
+        </span>
+        <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1">
+          Risk: Low
+        </span>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-[var(--text-dim)]">
+        {["Step 1", "Step 2", "Step 3", "Step 4"].map((step) => (
+          <div
+            key={step}
+            className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-2"
+          >
+            {step}
+          </div>
+        ))}
+      </div>
+    </div>
   </div>
 );
 
@@ -288,15 +332,15 @@ const EntitlementsContext = createContext<{
   entitlements: defaultEntitlements,
   entitlementsSource: "init",
   messageActions: null,
-  setEntitlements: () => {},
-  setMessageActions: () => {},
+  setEntitlements: () => { },
+  setMessageActions: () => { },
 });
 
 const useEntitlements = () => useContext(EntitlementsContext);
 
 const useIsClient = () =>
   useSyncExternalStore(
-    () => () => {},
+    () => () => { },
     () => true,
     () => false,
   );
@@ -309,7 +353,7 @@ const useImageViewer = () => {
   const context = useContext(ImageViewerContext);
   return (
     context ?? {
-      openImage: () => {},
+      openImage: () => { },
     }
   );
 };
@@ -394,15 +438,15 @@ const createChatAdapter = (options?: {
       const lastContent = lastMessage?.content;
       const imageParts = Array.isArray(lastContent)
         ? lastContent.filter(
-            (
-              part,
-            ): part is { type: "image"; image: string; filename?: string } =>
-              typeof part === "object" &&
-              part !== null &&
-              "type" in part &&
-              (part as { type?: string }).type === "image" &&
-              "image" in part,
-          )
+          (
+            part,
+          ): part is { type: "image"; image: string; filename?: string } =>
+            typeof part === "object" &&
+            part !== null &&
+            "type" in part &&
+            (part as { type?: string }).type === "image" &&
+            "image" in part,
+        )
         : [];
       const messageId =
         lastMessage && typeof lastMessage === "object" && "id" in lastMessage
@@ -447,7 +491,7 @@ const createChatAdapter = (options?: {
           anonymousId: options?.anonymousId ?? undefined,
           attachments:
             messages[messages.length - 1]?.role === "user" &&
-            uploadedAttachments.length > 0
+              uploadedAttachments.length > 0
               ? uploadedAttachments
               : undefined,
         }),
@@ -823,163 +867,17 @@ const getUiAttachments = (
 };
 
 const ChatMessage = () => {
-  const { messageActions } = useEntitlements();
-  const { openImage } = useImageViewer();
   const role = useAssistantState((state) => state.message.role);
   const isUser = role === "user";
-  const status = useAssistantState((state) => state.message.status);
-  const messageContent = useAssistantState(
-    (state) => state.message.content as ThreadMessage["content"],
-  );
-  const isError =
-    role === "assistant" &&
-    status?.type === "incomplete" &&
-    status.reason === "error";
-  const isLastAssistant = useAssistantState((state) => {
-    const messages = state.thread.messages;
-    const lastAssistant = [...messages]
-      .reverse()
-      .find((message) => message.role === "assistant");
-    if (!lastAssistant) return false;
-    if ("id" in lastAssistant && "id" in state.message) {
-      return lastAssistant.id === (state.message as typeof lastAssistant).id;
-    }
-    return lastAssistant === state.message;
-  });
 
-  const attachments = getUiAttachments(messageContent);
-  const imageAttachments = attachments.filter((item) => item.kind === "image");
-  const fileAttachments = attachments.filter((item) => item.kind === "file");
-  const textContent = Array.isArray(messageContent)
-    ? messageContent
-        .filter((part) => part.type === "text" && "text" in part)
-        .map((part) => (part as { text: string }).text)
-        .filter(Boolean)
-        .join("\n")
-    : "";
+  if (isUser) {
+    return <UserMessage />;
+  }
 
-  const isImageOnly =
-    imageAttachments.length > 0 &&
-    fileAttachments.length === 0 &&
-    textContent.trim().length === 0;
-
-  const isEmptyAssistant =
-    role === "assistant" &&
-    textContent.trim().length === 0 &&
-    attachments.length === 0;
-
-  if (isEmptyAssistant) return null;
-
-  return (
-    <MessagePrimitive.Root
-      className={cn("px-4", isImageOnly ? "py-1" : "py-2")}
-    >
-      <div
-        className={`flex w-full ${isUser ? "justify-end" : "justify-start"}`}
-      >
-        <div
-          className={
-            isImageOnly
-              ? "inline-flex max-w-[85%] flex-col gap-2 text-left"
-              : `max-w-[85%] rounded-2xl px-5 py-3 text-left shadow-sm ${
-                  isUser
-                    ? "bg-[var(--accent)] text-white"
-                    : isError
-                      ? "border border-red-500/40 bg-red-500/10 text-sm text-red-100"
-                      : "border border-[var(--border)] bg-[var(--bg-elev)] text-base text-[var(--text)]"
-                }`
-          }
-        >
-          <div className="flex flex-col gap-3">
-            {imageAttachments.length > 0 && (
-              <div
-                className={
-                  isImageOnly
-                    ? "flex flex-wrap gap-2"
-                    : "grid grid-cols-3 gap-2"
-                }
-              >
-                {imageAttachments.map((image) => (
-                  <button
-                    key={image.id}
-                    type="button"
-                    onClick={() =>
-                      image.previewUrl
-                        ? openImage(image.previewUrl, image.name)
-                        : null
-                    }
-                    className={cn(
-                      "block cursor-pointer overflow-hidden rounded-lg",
-                      isImageOnly && "h-24 w-24",
-                    )}
-                    aria-label={`Open ${image.name}`}
-                  >
-                    <Image
-                      src={image.previewUrl ?? ""}
-                      alt={image.name}
-                      width={220}
-                      height={220}
-                      className={cn(
-                        "rounded-lg object-cover",
-                        isImageOnly ? "h-24 w-24" : "h-24 w-full",
-                      )}
-                      unoptimized
-                    />
-                  </button>
-                ))}
-              </div>
-            )}
-            {fileAttachments.length > 0 && (
-              <div className="flex flex-col gap-2">
-                {fileAttachments.map((file) => (
-                  <div
-                    key={file.id}
-                    className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-2 text-xs text-[var(--text)]"
-                  >
-                    <AttachmentIcon />
-                    <div className="min-w-0">
-                      <div className="truncate font-medium">{file.name}</div>
-                      {file.size ? (
-                        <div className="text-[10px] text-[var(--muted)]">
-                          {formatFileSize(file.size)}
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {textContent ? (
-              <div className="whitespace-pre-wrap">{textContent}</div>
-            ) : !Array.isArray(messageContent) ? (
-              <MessagePrimitive.Content />
-            ) : null}
-          </div>
-        </div>
-      </div>
-      {!isUser && isLastAssistant && messageActions?.actions?.length ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {messageActions.actions.map((action) => {
-            const isPrimary = action.variant !== "secondary";
-            return (
-              <a
-                key={`${action.label}-${action.href}`}
-                href={action.href}
-                className={`inline-flex items-center justify-center rounded-full px-4 py-2 text-xs font-semibold transition ${
-                  isPrimary
-                    ? "bg-[var(--accent)] text-black hover:bg-[var(--accent-soft)]"
-                    : "border border-[var(--border)] text-white hover:border-white/40"
-                }`}
-              >
-                {action.label}
-              </a>
-            );
-          })}
-        </div>
-      ) : null}
-    </MessagePrimitive.Root>
-  );
+  return <AssistantMessage />;
 };
+
+
 
 const TypingIndicator = () => {
   const isRunning = useAssistantState((state) => state.thread.isRunning);
@@ -1652,6 +1550,7 @@ export default function GrokThread({
   inlineThread = false,
   header,
   initialThreadId = null,
+  initialDraft,
   onThreadChange,
 }: {
   onChatStart?: () => void;
@@ -1659,6 +1558,7 @@ export default function GrokThread({
   inlineThread?: boolean;
   header?: React.ReactNode;
   initialThreadId?: string | null;
+  initialDraft?: string;
   onThreadChange?: (threadId: string | null) => void;
 }) {
   const { isAuthenticated, isLoading } = useConvexAuth();
@@ -1726,17 +1626,17 @@ export default function GrokThread({
     api.chatHistory.getThreadSummaryForActor,
     activeThreadId && canUseChatHistory
       ? {
-          threadId: activeThreadId as Id<"chatThreads">,
-          anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
-        }
+        threadId: activeThreadId as Id<"chatThreads">,
+        anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
+      }
       : "skip",
   ) as
     | {
-        id: Id<"chatThreads">;
-        title: string;
-        updatedAt: number;
-        lastPreview: string;
-      }
+      id: Id<"chatThreads">;
+      title: string;
+      updatedAt: number;
+      lastPreview: string;
+    }
     | null
     | undefined;
   const canFetchThreadMessages =
@@ -1745,9 +1645,9 @@ export default function GrokThread({
     api.chatHistory.getThreadMessagesForActor,
     canFetchThreadMessages && canUseChatHistory
       ? {
-          threadId: activeThreadId as Id<"chatThreads">,
-          anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
-        }
+        threadId: activeThreadId as Id<"chatThreads">,
+        anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
+      }
       : "skip",
   ) as HistoryMessage[] | undefined;
   const createThread = useMutation(api.chatHistory.createThread);
@@ -1953,7 +1853,7 @@ export default function GrokThread({
         localStorage.removeItem("fixly_guest_chat_id");
         setGuestChatId(null);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [guestChatId, isAuthenticated, mergeGuestThreads]);
 
   useEffect(() => {
@@ -2133,7 +2033,7 @@ const ChatThreadContent = ({
     [api],
   );
   // Keep draft local so the input stays responsive even if composer state stalls.
-  const [draft, setDraft] = useState("");
+    const [draft, setDraft] = useState(initialDraft ?? "");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const isAtBottomRef = useRef(true);
@@ -2242,9 +2142,14 @@ const ChatThreadContent = ({
     scrollToBottom,
   ]);
 
-  useEffect(() => {
-    activeThreadIdRef.current = activeThreadId;
-  }, [activeThreadId]);
+    useEffect(() => {
+      activeThreadIdRef.current = activeThreadId;
+    }, [activeThreadId]);
+
+    useEffect(() => {
+      if (!initialDraft) return;
+      setDraft((prev) => (prev.trim().length > 0 ? prev : initialDraft));
+    }, [initialDraft]);
 
   const clearTts = () => {
     ttsAbortControllersRef.current.forEach((controller) => controller.abort());
@@ -2557,7 +2462,7 @@ const ChatThreadContent = ({
     };
 
     persist()
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         isCreatingThreadRef.current = false;
       });
@@ -2613,8 +2518,8 @@ const ChatThreadContent = ({
         const absoluteIndex = lastPersistedCountRef.current + index;
         const actions =
           actionItems &&
-          message.role === "assistant" &&
-          absoluteIndex === lastAssistantIndex
+            message.role === "assistant" &&
+            absoluteIndex === lastAssistantIndex
             ? actionItems
             : undefined;
         return {
@@ -2663,7 +2568,7 @@ const ChatThreadContent = ({
     };
 
     persist()
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         isPersistingRef.current = false;
       });
@@ -2736,9 +2641,11 @@ const ChatThreadContent = ({
                   }}
                 />
                 <SidebarRail />
+
+
                 <SidebarInset
                   className={cn(
-                    "flex h-full min-h-0 flex-1 flex-col overflow-hidden transition-colors duration-700",
+                    "flex h-full min-h-0 flex-1 flex-row overflow-hidden transition-colors duration-700",
                     isThreadEmpty ? "bg-transparent" : "bg-[var(--bg)]",
                   )}
                 >
@@ -2750,6 +2657,7 @@ const ChatThreadContent = ({
                         History
                       </span>
                     </div>
+                    {!isThreadEmpty && <MobileContextStrip />}
 
                     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
                       <ThreadPrimitive.Root
@@ -2798,9 +2706,9 @@ const ChatThreadContent = ({
                           className={cn(
                             "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-smooth pt-4",
                             isThreadEmpty &&
-                              !isThreadTransitioning &&
-                              !shouldShowThreadLoading &&
-                              "hidden",
+                            !isThreadTransitioning &&
+                            !shouldShowThreadLoading &&
+                            "hidden",
                           )}
                           ref={scrollRef}
                           onScroll={updateIsAtBottom}
@@ -2808,7 +2716,7 @@ const ChatThreadContent = ({
                           {isThreadTransitioning || shouldShowThreadLoading ? (
                             <ThreadLoadingState />
                           ) : (
-                            <ThreadPrimitive.Viewport className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pb-6">
+                            <ThreadPrimitive.Viewport className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pb-10">
                               <ThreadPrimitive.Messages
                                 components={{ Message: ChatMessage }}
                               />
@@ -2840,15 +2748,17 @@ const ChatThreadContent = ({
                       </ComposerContainer>
                     </div>
                   </div>
+                  {!isThreadEmpty && <ContextPanel />}
                 </SidebarInset>
               </SidebarProvider>
             ) : (
               <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+                {!isThreadEmpty && <MobileContextStrip />}
                 <ThreadPrimitive.Root
                   className={cn(
                     "relative flex min-h-0 w-full flex-1 flex-col overflow-hidden",
                     (isThreadEmpty || isThreadTransitioning) &&
-                      "overscroll-none",
+                    "overscroll-none",
                   )}
                 >
                   {/* EMPTY STATE HERO + COMPOSER (Stand-alone mode) */}
@@ -2889,9 +2799,9 @@ const ChatThreadContent = ({
                     className={cn(
                       "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-smooth pt-4",
                       isThreadEmpty &&
-                        !isThreadTransitioning &&
-                        !shouldShowThreadLoading &&
-                        "hidden",
+                      !isThreadTransitioning &&
+                      !shouldShowThreadLoading &&
+                      "hidden",
                     )}
                     ref={scrollRef}
                     onScroll={updateIsAtBottom}
@@ -2899,7 +2809,7 @@ const ChatThreadContent = ({
                     {isThreadTransitioning || shouldShowThreadLoading ? (
                       <ThreadLoadingState />
                     ) : (
-                      <ThreadPrimitive.Viewport className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pb-6">
+                      <ThreadPrimitive.Viewport className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pb-10">
                         <ThreadPrimitive.Messages
                           components={{ Message: ChatMessage }}
                         />

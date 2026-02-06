@@ -66,7 +66,7 @@ const faqs = [
   {
     question: "What happens when I run out of credits?",
     answer:
-      "You'll be prompted to top up your credits or upgrade your plan to continue the conversation. You can always view your balance in the navbar.",
+      "You'll be prompted to top up your credits or upgrade your plan to continue the conversation. You can always view your balance in the sidebar.",
   },
   {
     question: "Do credits expire?",
@@ -111,7 +111,7 @@ const faqs = [
   {
     question: "Why can’t I send a message sometimes?",
     answer:
-      "This usually happens if you've run out of credits or if there's a temporary connection issue. Check your credit balance in the navbar.",
+      "This usually happens if you've run out of credits or if there's a temporary connection issue. Check your credit balance in the sidebar.",
   },
   {
     question: "What should I do if something doesn’t load correctly?",

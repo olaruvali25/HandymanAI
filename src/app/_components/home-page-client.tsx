@@ -55,7 +55,7 @@ export default function HomePageClient({
             initialThreadId={initialThreadId}
             initialDraft={initialPrompt ?? undefined}
             inlineThread
-            showHistorySidebar
+            showHistorySidebar={false}
             onThreadChange={handleThreadChange}
           />
         </div>

@@ -265,43 +265,6 @@ const ThreadLoadingState = () => (
   </div>
 );
 
-const MobileContextStrip = () => (
-  <div className="px-4 pt-4">
-    <div className="glass-panel rounded-2xl p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--muted)]">
-            Repair Brief
-          </p>
-          <p className="mt-1 text-sm text-white">
-            Problem summary will appear here.
-          </p>
-        </div>
-        <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs text-[var(--text-dim)]">
-          Active
-        </span>
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2 text-xs text-[var(--muted)]">
-        <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1">
-          Category: Pending
-        </span>
-        <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1">
-          Risk: Low
-        </span>
-      </div>
-      <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-[var(--text-dim)]">
-        {["Step 1", "Step 2", "Step 3", "Step 4"].map((step) => (
-          <div
-            key={step}
-            className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-2"
-          >
-            {step}
-          </div>
-        ))}
-      </div>
-    </div>
-  </div>
-);
 
 type ActionItem = ChatMessageAction;
 
@@ -2025,6 +1988,9 @@ const ChatThreadContent = ({
 }) => {
   const { entitlements, messageActions, setMessageActions } = useEntitlements();
   const api = useAssistantApi();
+  const creditsValue =
+    typeof entitlements?.credits === "number" ? entitlements.credits : null;
+  const [isContextOpen, setIsContextOpen] = useState(false);
 
   const handleSuggestionClick = useCallback(
     (text: string) => {
@@ -2665,8 +2631,6 @@ const ChatThreadContent = ({
                         History
                       </span>
                     </div>
-                    {!isThreadEmpty && <MobileContextStrip />}
-
                     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
                       <ThreadPrimitive.Root
                         className={cn(
@@ -2760,94 +2724,151 @@ const ChatThreadContent = ({
                 </SidebarInset>
               </SidebarProvider>
             ) : (
-              <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-                {!isThreadEmpty && <MobileContextStrip />}
-                <ThreadPrimitive.Root
-                  className={cn(
-                    "relative flex min-h-0 w-full flex-1 flex-col overflow-hidden",
-                    (isThreadEmpty || isThreadTransitioning) &&
-                    "overscroll-none",
-                  )}
-                >
-                  {/* EMPTY STATE HERO + COMPOSER (Stand-alone mode) */}
-                  <ThreadPrimitive.Empty>
-                    {!isThreadTransitioning && !shouldShowThreadLoading && (
-                      <div className="flex h-full w-full flex-col overflow-y-auto">
-                        <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-4 pt-[10vh] pb-20">
-                          {header || (
-                            <EmptyStateHero
-                              onSuggestionClick={handleSuggestionClick}
-                            />
-                          )}
+              <div className="relative flex h-full min-h-0 flex-1 flex-row overflow-hidden">
+                <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg)]/95 px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent)] text-black shadow-[var(--shadow-soft)]">
+                        <WrenchIcon className="h-5 w-5 fill-current" />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="font-display text-base font-semibold text-white">
+                          Fixly
+                        </span>
+                        <span className="text-[10px] uppercase tracking-[0.2em] text-[var(--muted)]">
+                          Chat
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        title="Used for messages & images"
+                        className="inline-flex items-center gap-2 rounded-full border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)] shadow-[var(--shadow-glow)]"
+                      >
+                        Credits
+                        <span className="text-white">
+                          {creditsValue ?? "—"}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsContextOpen(true)}
+                        className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface)]/80 px-3 py-1 text-[11px] font-semibold text-white xl:hidden"
+                      >
+                        Context
+                      </button>
+                    </div>
+                  </div>
 
-                          <div className="animate-in slide-in-from-bottom-4 mt-12 w-full duration-700">
-                            <Composer
-                              selectedFiles={selectedFiles}
-                              setSelectedFiles={setSelectedFiles}
-                              draft={draft}
-                              setDraft={setDraft}
-                              selectedLanguage={selectedLanguage}
-                              setSelectedLanguage={setSelectedLanguage}
-                              lastUserText={lastUserText}
-                              speechEnabled={speechEnabled}
-                              setSpeechEnabled={setSpeechEnabled}
-                              voiceGender={voiceGender}
-                              setVoiceGender={setVoiceGender}
-                              canVoice={entitlements.capabilities.voice}
-                              canPhotos={entitlements.capabilities.photos}
-                            />
+                  <ThreadPrimitive.Root
+                    className={cn(
+                      "relative flex min-h-0 w-full flex-1 flex-col overflow-hidden",
+                      (isThreadEmpty || isThreadTransitioning) &&
+                      "overscroll-none",
+                    )}
+                  >
+                    {/* EMPTY STATE HERO + COMPOSER (Stand-alone mode) */}
+                    <ThreadPrimitive.Empty>
+                      {!isThreadTransitioning && !shouldShowThreadLoading && (
+                        <div className="flex h-full w-full flex-col overflow-y-auto">
+                          <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-4 pt-[10vh] pb-20">
+                            {header || (
+                              <EmptyStateHero
+                                onSuggestionClick={handleSuggestionClick}
+                              />
+                            )}
+
+                            <div className="animate-in slide-in-from-bottom-4 mt-12 w-full duration-700">
+                              <Composer
+                                selectedFiles={selectedFiles}
+                                setSelectedFiles={setSelectedFiles}
+                                draft={draft}
+                                setDraft={setDraft}
+                                selectedLanguage={selectedLanguage}
+                                setSelectedLanguage={setSelectedLanguage}
+                                lastUserText={lastUserText}
+                                speechEnabled={speechEnabled}
+                                setSpeechEnabled={setSpeechEnabled}
+                                voiceGender={voiceGender}
+                                setVoiceGender={setVoiceGender}
+                                canVoice={entitlements.capabilities.voice}
+                                canPhotos={entitlements.capabilities.photos}
+                              />
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    )}
-                  </ThreadPrimitive.Empty>
+                      )}
+                    </ThreadPrimitive.Empty>
 
-                  {/* MESSAGE AREA (Stand-alone mode) */}
-                  <div
-                    className={cn(
-                      "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-smooth pt-4",
-                      isThreadEmpty &&
-                      !isThreadTransitioning &&
-                      !shouldShowThreadLoading &&
-                      "hidden",
-                    )}
-                    ref={scrollRef}
-                    onScroll={updateIsAtBottom}
+                    {/* MESSAGE AREA (Stand-alone mode) */}
+                    <div
+                      className={cn(
+                        "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-smooth pt-4",
+                        isThreadEmpty &&
+                        !isThreadTransitioning &&
+                        !shouldShowThreadLoading &&
+                        "hidden",
+                      )}
+                      ref={scrollRef}
+                      onScroll={updateIsAtBottom}
+                    >
+                      {isThreadTransitioning || shouldShowThreadLoading ? (
+                        <ThreadLoadingState />
+                      ) : (
+                        <ThreadPrimitive.Viewport className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pb-10">
+                          <ThreadPrimitive.Messages
+                            components={{ Message: ChatMessage }}
+                          />
+                          <TypingIndicator />
+                          <div ref={bottomRef} />
+                        </ThreadPrimitive.Viewport>
+                      )}
+                    </div>
+                  </ThreadPrimitive.Root>
+
+                  {/* STICKY COMPOSER (Stand-alone mode, outside Root) */}
+                  <ComposerContainer
+                    isVisible={!isThreadEmpty || isThreadTransitioning}
                   >
-                    {isThreadTransitioning || shouldShowThreadLoading ? (
-                      <ThreadLoadingState />
-                    ) : (
-                      <ThreadPrimitive.Viewport className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pb-10">
-                        <ThreadPrimitive.Messages
-                          components={{ Message: ChatMessage }}
-                        />
-                        <TypingIndicator />
-                        <div ref={bottomRef} />
-                      </ThreadPrimitive.Viewport>
-                    )}
-                  </div>
-                </ThreadPrimitive.Root>
+                    <Composer
+                      selectedFiles={selectedFiles}
+                      setSelectedFiles={setSelectedFiles}
+                      draft={draft}
+                      setDraft={setDraft}
+                      selectedLanguage={selectedLanguage}
+                      setSelectedLanguage={setSelectedLanguage}
+                      lastUserText={lastUserText}
+                      speechEnabled={speechEnabled}
+                      setSpeechEnabled={setSpeechEnabled}
+                      voiceGender={voiceGender}
+                      setVoiceGender={setVoiceGender}
+                      canVoice={entitlements.capabilities.voice}
+                      canPhotos={entitlements.capabilities.photos}
+                    />
+                  </ComposerContainer>
+                </div>
 
-                {/* STICKY COMPOSER (Stand-alone mode, outside Root) */}
-                <ComposerContainer
-                  isVisible={!isThreadEmpty || isThreadTransitioning}
-                >
-                  <Composer
-                    selectedFiles={selectedFiles}
-                    setSelectedFiles={setSelectedFiles}
-                    draft={draft}
-                    setDraft={setDraft}
-                    selectedLanguage={selectedLanguage}
-                    setSelectedLanguage={setSelectedLanguage}
-                    lastUserText={lastUserText}
-                    speechEnabled={speechEnabled}
-                    setSpeechEnabled={setSpeechEnabled}
-                    voiceGender={voiceGender}
-                    setVoiceGender={setVoiceGender}
-                    canVoice={entitlements.capabilities.voice}
-                    canPhotos={entitlements.capabilities.photos}
-                  />
-                </ComposerContainer>
+                <ContextPanel />
+
+                {isContextOpen && (
+                  <div className="fixed inset-0 z-50 bg-black/60 xl:hidden">
+                    <div className="absolute bottom-0 left-0 right-0 rounded-t-3xl border-t border-[var(--border)] bg-[var(--bg-elev)] p-4">
+                      <div className="mb-4 flex items-center justify-between">
+                        <span className="text-sm font-semibold text-white">
+                          Repair Brief
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsContextOpen(false)}
+                          className="rounded-full border border-[var(--border)] px-3 py-1 text-xs text-[var(--text-dim)]"
+                        >
+                          Close
+                        </button>
+                      </div>
+                      <ContextPanel variant="mobile" />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

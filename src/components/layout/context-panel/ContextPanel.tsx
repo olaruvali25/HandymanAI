@@ -7,17 +7,22 @@ import {
   Activity,
   ShieldCheck,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-const steps = [
-  "Confirm symptoms",
-  "Isolate the source",
-  "Apply the fix",
-  "Test + prevent",
-];
+export function ContextPanel({
+  variant = "desktop",
+  className,
+}: {
+  variant?: "desktop" | "mobile";
+  className?: string;
+}) {
+  const containerClass =
+    variant === "mobile"
+      ? "flex w-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--bg-elev)]"
+      : "hidden h-full w-[360px] flex-col border-l border-[var(--border)] bg-[var(--bg-elev)] xl:flex";
 
-export function ContextPanel() {
   return (
-    <div className="hidden h-full w-[360px] flex-col border-l border-[var(--border)] bg-[var(--bg-elev)] xl:flex">
+    <div className={cn(containerClass, className)}>
       <div className="flex h-14 items-center border-b border-[var(--border)] px-5">
         <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--muted)]">
           Repair Brief
@@ -32,19 +37,19 @@ export function ContextPanel() {
               Status
             </span>
           </div>
-          <p className="text-sm text-white">Active diagnosis session</p>
+          <p className="text-sm text-white">Diagnosis in progress</p>
           <p className="mt-2 text-xs uppercase tracking-[0.2em] text-[var(--muted)]">
             Problem summary
           </p>
           <p className="text-sm text-[var(--text-dim)]">
-            Awaiting details from the conversation.
+            Will update as details are identified.
           </p>
           <div className="mt-3 flex flex-wrap gap-2 text-xs text-[var(--muted)]">
             <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/80 px-3 py-1">
-              Category: Pending
+              Category: Will update
             </span>
             <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/80 px-3 py-1">
-              Risk: Low
+              Risk: Will update
             </span>
           </div>
         </div>
@@ -55,16 +60,9 @@ export function ContextPanel() {
             <span className="text-sm font-semibold">Grouped steps</span>
           </div>
           <div className="glass-panel rounded-2xl p-4">
-            <ol className="space-y-3 text-sm text-[var(--text-dim)]">
-              {steps.map((step, index) => (
-                <li key={step} className="flex items-center gap-3">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface)] text-xs font-semibold text-[var(--accent)]">
-                    {index + 1}
-                  </span>
-                  <span>{step}</span>
-                </li>
-              ))}
-            </ol>
+            <p className="text-sm text-[var(--text-dim)]">
+              Steps will populate during diagnosis.
+            </p>
           </div>
         </div>
 
@@ -74,7 +72,7 @@ export function ContextPanel() {
             <span className="text-sm font-semibold">Recommended tools</span>
           </div>
           <div className="glass-panel rounded-2xl p-4 text-sm text-[var(--muted)]">
-            Phillips screwdriver, adjustable wrench, flashlight
+            Tools will appear once the issue is confirmed.
           </div>
         </div>
 
@@ -84,7 +82,7 @@ export function ContextPanel() {
             <span className="text-sm font-semibold">Safety checks</span>
           </div>
           <div className="glass-panel rounded-2xl p-4 text-sm text-[var(--muted)]">
-            Turn off water or power before disassembly.
+            Safety guidance will update during diagnosis.
           </div>
         </div>
 
@@ -94,7 +92,7 @@ export function ContextPanel() {
             <span className="text-sm font-semibold">Cost estimate</span>
           </div>
           <div className="glass-panel rounded-2xl p-4 text-sm text-[var(--muted)]">
-            Typical parts: $6-$25
+            Estimated costs appear after parts are identified.
           </div>
         </div>
       </div>

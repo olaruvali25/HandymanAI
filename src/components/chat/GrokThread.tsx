@@ -1915,6 +1915,7 @@ export default function GrokThread({
           showHistorySidebar={showHistorySidebar}
           inlineThread={inlineThread}
           header={header}
+          initialDraft={initialDraft}
           threads={threads}
           threadMessages={threadMessages}
           activeThreadId={activeThreadId}
@@ -1953,6 +1954,7 @@ const ChatThreadContent = ({
   showHistorySidebar,
   inlineThread,
   header,
+  initialDraft,
   threads,
   threadMessages,
   activeThreadId,
@@ -2019,6 +2021,7 @@ const ChatThreadContent = ({
   setVoiceGender: (value: "female" | "male") => void;
   notifyThreadChange?: (threadId: string | null) => void;
   resetThreadToken: number;
+  initialDraft?: string;
 }) => {
   const { entitlements, messageActions, setMessageActions } = useEntitlements();
   const api = useAssistantApi();
@@ -2033,7 +2036,7 @@ const ChatThreadContent = ({
     [api],
   );
   // Keep draft local so the input stays responsive even if composer state stalls.
-    const [draft, setDraft] = useState(initialDraft ?? "");
+  const [draft, setDraft] = useState(initialDraft ?? "");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const isAtBottomRef = useRef(true);
@@ -2048,6 +2051,11 @@ const ChatThreadContent = ({
   const ttsSequenceRef = useRef(0);
   const ttsNextPlayRef = useRef(0);
   const lastAssistantLengthRef = useRef(0);
+
+  useEffect(() => {
+    if (!initialDraft) return;
+    setDraft((prev) => (prev.trim().length > 0 ? prev : initialDraft));
+  }, [initialDraft]);
   const loadedThreadRef = useRef<string | null>(null);
   const lastPersistedCountRef = useRef(0);
   const isPersistingRef = useRef(false);

@@ -20,13 +20,16 @@ export default function HomePageClient({
 
   useEffect(() => {
     if (typeof document === "undefined") return;
-    if (!shouldShowChat) return;
-    document.documentElement.classList.add("chat-page");
-    document.body.classList.add("chat-page");
-    return () => {
-      document.documentElement.classList.remove("chat-page");
-      document.body.classList.remove("chat-page");
-    };
+    if (shouldShowChat) {
+      document.documentElement.classList.add("chat-page");
+      document.body.classList.add("chat-page");
+      return () => {
+        document.documentElement.classList.remove("chat-page");
+        document.body.classList.remove("chat-page");
+      };
+    }
+    document.documentElement.classList.remove("chat-page");
+    document.body.classList.remove("chat-page");
   }, [shouldShowChat]);
 
   const handleThreadChange = useCallback(

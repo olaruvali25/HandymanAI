@@ -585,3 +585,17 @@ export const handleWebhook = internalAction({
     }
   },
 });
+
+export const handleWebhookFromNext = action({
+  args: {
+    body: v.string(),
+    signature: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.runAction(internal.stripe.handleWebhook, {
+      body: args.body,
+      signature: args.signature,
+    });
+    return { ok: true } as const;
+  },
+});

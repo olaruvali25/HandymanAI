@@ -164,13 +164,6 @@ export function HeroSection() {
 
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-12">
         <div className="flex w-full max-w-4xl flex-col gap-6 lg:max-w-5xl">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="inline-flex w-fit items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1 text-xs font-semibold tracking-[0.18em] text-[var(--text-dim)] uppercase"
-          ></motion.div>
-
           <motion.h1
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
@@ -273,30 +266,30 @@ export function HeroSection() {
                 <span className="text-white">{selectedPhotoFile.name}</span>
               </div>
             ) : null}
-            <div className="flex flex-wrap gap-2 text-xs text-[var(--muted)]">
-              {quickChips.map((item) => {
-                const isActive = selectedChip === item;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => {
-                      setInputValue(item);
-                      setSelectedChip(item);
-                    }}
-                    className={`rounded-full border px-3 py-1 transition ${
-                      isActive
-                        ? "border-[var(--accent)] bg-[var(--accent)]/20 text-white"
-                        : "border-[var(--border)] bg-[var(--surface)]/60 text-[var(--muted)] hover:border-[var(--accent)]/60 hover:text-white"
-                    }`}
-                  >
-                    {item}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]"></div>
           </motion.div>
+
+          <div className="flex flex-wrap gap-2 text-xs text-[var(--muted)]">
+            {quickChips.map((item) => {
+              const isActive = selectedChip === item;
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => {
+                    setInputValue(item);
+                    setSelectedChip(item);
+                  }}
+                  className={`rounded-full border px-3 py-1 transition ${
+                    isActive
+                      ? "border-[var(--accent)] bg-[var(--accent)]/20 text-white"
+                      : "border-[var(--border)] bg-[var(--surface)]/60 text-[var(--muted)] hover:border-[var(--accent)]/60 hover:text-white"
+                  }`}
+                >
+                  {item}
+                </button>
+              );
+            })}
+          </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <button
@@ -306,13 +299,6 @@ export function HeroSection() {
               Start fixing
               <ArrowRight className="h-4 w-4" />
             </button>
-            <span className="text-xs text-[var(--muted)]"></span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--text-dim)]">
-            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1"></span>
-            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1"></span>
-            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1"></span>
           </div>
         </div>
       </div>

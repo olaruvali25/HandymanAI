@@ -74,7 +74,6 @@ export default function LoginPage() {
     }
     setIsOauthSubmitting(provider);
     try {
-      await signOut();
       const result = await signIn(provider, {
         redirectTo: returnTo,
       });

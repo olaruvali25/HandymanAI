@@ -103,6 +103,10 @@ Fields:
 - `createdAt`: number
 - `updatedAt`: number
 - `lastPreview`: string
+- `repairNote?`: string
+- `status?`: "ongoing" | "finished"
+- `lastInteractionAt?`: number
+- `resolvedAt?`: number
 
 Indexes:
 

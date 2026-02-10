@@ -1,23 +1,23 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Layers, ShieldCheck, MapPinned } from "lucide-react";
+import { Wallet, Wrench, ShieldCheck } from "lucide-react";
 
 const reasons = [
   {
-    icon: Layers,
-    title: "Structured guidance",
-    desc: "Fixly organizes every repair into steps, tools, and checks.",
+    icon: Wallet,
+    title: "Stop overpaying for small fixes",
+    desc: "Skip unnecessary service-call costs for common jobs you can handle with clear guidance.",
   },
   {
-    icon: MapPinned,
-    title: "Built for real homes",
-    desc: "Designed around common fixtures, appliances, and materials.",
+    icon: Wrench,
+    title: "Fix more yourself, with confidence",
+    desc: "Get step-by-step instructions so small repairs feel manageable instead of stressful.",
   },
   {
     icon: ShieldCheck,
-    title: "Safety-forward",
-    desc: "Clear warnings and best practices for every task.",
+    title: "Know when to DIY and when to call a pro",
+    desc: "Fixly helps with everyday repairs and flags higher-risk work before it becomes unsafe.",
   },
 ];
 
@@ -30,7 +30,9 @@ export function TrustSection() {
             Why Fixly is different
           </h2>
           <p className="mt-3 text-sm text-[var(--text-dim)] sm:text-base">
-            Not a chatbot. A repair system with clarity, structure, and trust.
+            Most people do not need to pay for a full service visit for every
+            small home issue. Fixly helps you handle the fixes you can do
+            yourself, with the right guidance.
           </p>
         </div>
 
@@ -57,41 +59,6 @@ export function TrustSection() {
               </div>
             </motion.div>
           ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/60 p-4 text-xs text-[var(--text-dim)]">
-          {[
-            "Step-by-step guidance",
-            "Photo-based diagnosis",
-            "Tools + parts checklist",
-            "Safe instructions",
-            "Used by homeowners & renters",
-          ].map((item) => (
-            <span
-              key={item}
-              className="rounded-full border border-[var(--border)] bg-[var(--bg)]/60 px-3 py-1"
-            >
-              {item}
-            </span>
-          ))}
-        </div>
-
-        <div className="glass-panel-premium rounded-2xl p-6">
-          <div className="flex flex-col gap-2 text-sm text-[var(--text-dim)] sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-white">What Fixly is not:</span>
-            <div className="flex flex-wrap gap-2">
-              {["Generic advice", "Long video searches", "Guesswork"].map(
-                (item) => (
-                  <span
-                    key={item}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1 text-xs text-[var(--muted)]"
-                  >
-                    {item}
-                  </span>
-                ),
-              )}
-            </div>
-          </div>
         </div>
       </div>
     </section>

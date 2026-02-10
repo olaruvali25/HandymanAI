@@ -10,4 +10,11 @@ crons.interval(
   internal.credits.grantFreeCreditsForNoPlan,
 );
 
+crons.interval(
+  "auto_finish_inactive_repairs",
+  { hours: 6 },
+  internal.chatHistory.autoFinishInactiveThreads,
+  {},
+);
+
 export default crons;

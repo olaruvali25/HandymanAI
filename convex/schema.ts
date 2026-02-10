@@ -72,6 +72,10 @@ const schema = defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
     lastPreview: v.string(),
+    repairNote: v.optional(v.string()),
+    status: v.optional(v.union(v.literal("ongoing"), v.literal("finished"))),
+    lastInteractionAt: v.optional(v.number()),
+    resolvedAt: v.optional(v.number()),
   })
     .index("by_user_updatedAt", ["userId", "updatedAt"])
     .index("by_anonymousId", ["anonymousId"])

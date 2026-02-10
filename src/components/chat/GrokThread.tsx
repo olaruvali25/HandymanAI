@@ -121,6 +121,15 @@ type HistoryThread = {
   title: string;
   updatedAt: number;
   lastPreview: string;
+  status?: "ongoing" | "finished";
+};
+
+type ThreadSummary = {
+  id: Id<"chatThreads">;
+  title: string;
+  updatedAt: number;
+  lastPreview: string;
+  status: "ongoing" | "finished";
 };
 
 type HistoryMessage = {
@@ -129,6 +138,24 @@ type HistoryMessage = {
   createdAt: number;
   attachments?: ChatAttachment[];
   actions?: ChatMessageAction[];
+};
+
+type RepairBrief = {
+  status: string;
+  summary: string | null;
+  category: string | null;
+  risk: string | null;
+  tools: string[];
+};
+
+type PersistedRepairWorkspace = {
+  note: string;
+  toolsList: string;
+};
+
+type PendingLaunchPayload = {
+  text: string;
+  attachments: ChatAttachment[];
 };
 
 const defaultEntitlements: Entitlements = {
@@ -150,6 +177,108 @@ const defaultEntitlements: Entitlements = {
     must_prompt_signup_after_this: false,
     must_prompt_payment_after_this: false,
   },
+};
+
+const consumedInitialDraftTokens = new Set<string>();
+
+const markInitialDraftTokenConsumed = (token: string) => {
+  consumedInitialDraftTokens.add(token);
+  if (consumedInitialDraftTokens.size <= 200) return;
+  const oldest = consumedInitialDraftTokens.values().next().value;
+  if (oldest) {
+    consumedInitialDraftTokens.delete(oldest);
+  }
+};
+
+const parsePersistedRepairWorkspace = (
+  rawValue: string | undefined,
+): PersistedRepairWorkspace => {
+  if (!rawValue) {
+    return { note: "", toolsList: "" };
+  }
+  try {
+    const parsed = JSON.parse(rawValue) as {
+      note?: unknown;
+      toolsList?: unknown;
+    };
+    if (parsed && typeof parsed === "object") {
+      const note = typeof parsed.note === "string" ? parsed.note : "";
+      const toolsList =
+        typeof parsed.toolsList === "string" ? parsed.toolsList : "";
+      if (note || toolsList) {
+        return { note, toolsList };
+      }
+    }
+  } catch {
+    // Legacy plain-text notes are still supported.
+  }
+  return { note: rawValue, toolsList: "" };
+};
+
+const serializePersistedRepairWorkspace = (
+  noteValue: string,
+  toolsListValue: string,
+) => {
+  const note = noteValue.slice(0, 20000);
+  const toolsList = toolsListValue.slice(0, 20000);
+  if (!note && !toolsList) return "";
+  return JSON.stringify({ v: 1, note, toolsList });
+};
+
+const parsePendingLaunchPayload = (
+  rawValue: string | null,
+): PendingLaunchPayload | null => {
+  if (!rawValue) return null;
+  try {
+    const parsed = JSON.parse(rawValue) as {
+      text?: unknown;
+      attachments?: unknown;
+    };
+    const text =
+      typeof parsed?.text === "string" ? parsed.text.trim().slice(0, 2000) : "";
+    const attachments =
+      Array.isArray(parsed?.attachments) && parsed.attachments.length > 0
+        ? parsed.attachments
+            .map((item): ChatAttachment | null => {
+              if (!item || typeof item !== "object") return null;
+              const attachment = item as {
+                name?: unknown;
+                type?: unknown;
+                size?: unknown;
+                dataUrl?: unknown;
+              };
+              const name =
+                typeof attachment.name === "string"
+                  ? attachment.name.slice(0, 120)
+                  : "photo.jpg";
+              const type =
+                typeof attachment.type === "string"
+                  ? attachment.type
+                  : "image/jpeg";
+              const size =
+                typeof attachment.size === "number" && attachment.size > 0
+                  ? attachment.size
+                  : 0;
+              const dataUrl =
+                typeof attachment.dataUrl === "string"
+                  ? attachment.dataUrl
+                  : "";
+              if (!dataUrl.startsWith("data:image/")) return null;
+              const safeAttachment: ChatAttachment = {
+                name,
+                type,
+                size,
+                dataUrl,
+              };
+              return safeAttachment;
+            })
+            .filter((item): item is ChatAttachment => item !== null)
+        : [];
+    if (!text && attachments.length === 0) return null;
+    return { text, attachments };
+  } catch {
+    return null;
+  }
 };
 
 const PremiumBackground = () => (
@@ -265,6 +394,14 @@ const ThreadLoadingState = () => (
   </div>
 );
 
+const ThreadLoadFallback = () => (
+  <div className="mx-auto w-full max-w-3xl px-4 pt-6">
+    <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-4 text-sm text-amber-100">
+      Could not load previous messages right now. You can continue this repair
+      from the input below, or refresh to retry history sync.
+    </div>
+  </div>
+);
 
 type ActionItem = ChatMessageAction;
 
@@ -295,15 +432,15 @@ const EntitlementsContext = createContext<{
   entitlements: defaultEntitlements,
   entitlementsSource: "init",
   messageActions: null,
-  setEntitlements: () => { },
-  setMessageActions: () => { },
+  setEntitlements: () => {},
+  setMessageActions: () => {},
 });
 
 const useEntitlements = () => useContext(EntitlementsContext);
 
 const useIsClient = () =>
   useSyncExternalStore(
-    () => () => { },
+    () => () => {},
     () => true,
     () => false,
   );
@@ -316,7 +453,7 @@ const useImageViewer = () => {
   const context = useContext(ImageViewerContext);
   return (
     context ?? {
-      openImage: () => { },
+      openImage: () => {},
     }
   );
 };
@@ -367,11 +504,204 @@ const buildHistoryContent = (
   return parts.length > 0 ? parts : [{ type: "text" as const, text: "" }];
 };
 
+const normalizeBriefText = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const cleanBriefLine = (value: string) =>
+  value
+    .replace(/^\s*(?:[-*]|\d+[).:-])\s*/, "")
+    .replace(/[`*_>#]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const clipBriefText = (value: string, max = 170) => {
+  if (value.length <= max) return value;
+  return `${value.slice(0, max - 1).trim()}...`;
+};
+
+const firstSentence = (value: string) => {
+  const cleaned = cleanBriefLine(value);
+  if (!cleaned) return "";
+  const sentence = cleaned.match(/^(.{1,180}?[.!?])(?:\s|$)/)?.[1] ?? cleaned;
+  return clipBriefText(sentence.trim());
+};
+
+const pushUnique = (target: string[], value: string, max: number) => {
+  const next = cleanBriefLine(value);
+  if (!next) return;
+  const normalized = normalizeBriefText(next);
+  if (!normalized) return;
+  if (target.some((item) => normalizeBriefText(item) === normalized)) return;
+  if (target.length >= max) return;
+  target.push(next);
+};
+
+const inferCategory = (text: string): string | null => {
+  const value = text.toLowerCase();
+  const categoryRules: Array<{ label: string; regex: RegExp }> = [
+    {
+      label: "Plumbing",
+      regex:
+        /\b(faucet|toilet|sink|pipe|drain|leak|water pressure|flapper|shower)\b/i,
+    },
+    {
+      label: "Electrical",
+      regex: /\b(outlet|breaker|switch|wiring|light fixture|sparking|gfci)\b/i,
+    },
+    {
+      label: "Carpentry",
+      regex: /\b(door|hinge|cabinet|frame|wood|squeak|screw|trim)\b/i,
+    },
+    {
+      label: "Walls & Paint",
+      regex: /\b(wall|drywall|paint|crack|patch|plaster|ceiling)\b/i,
+    },
+    {
+      label: "Appliances",
+      regex:
+        /\b(dishwasher|washer|dryer|fridge|refrigerator|oven|stove|appliance)\b/i,
+    },
+  ];
+  const matched = categoryRules.find((rule) => rule.regex.test(value));
+  return matched?.label ?? null;
+};
+
+const inferRisk = (text: string): string | null => {
+  const value = text.toLowerCase();
+  if (
+    /\b(gas leak|smoke|fire|sparking|electroc|live wire|flooding|burst pipe|structural|emergency)\b/i.test(
+      value,
+    )
+  ) {
+    return "High";
+  }
+  if (
+    /\b(turn off|shut off|breaker|main valve|caution|careful|protective|gloves|goggles|ventilat)\b/i.test(
+      value,
+    )
+  ) {
+    return "Medium";
+  }
+  if (value.trim().length > 0) return "Low";
+  return null;
+};
+
+const inferTools = (assistantTexts: string[]): string[] => {
+  const tools: string[] = [];
+  const toolContextRegex =
+    /\b(tool|tools|you(?:'ll| will) need|use a|use an|grab a|prepare)\b/i;
+  const toolPatterns: Array<{ label: string; regex: RegExp }> = [
+    { label: "Adjustable wrench", regex: /\badjustable wrench\b/i },
+    { label: "Screwdriver", regex: /\b(phillips|flathead|screwdriver)\b/i },
+    { label: "Pliers", regex: /\bpliers\b/i },
+    { label: "Bucket", regex: /\bbucket\b/i },
+    { label: "Flashlight", regex: /\bflashlight\b/i },
+    { label: "Utility knife", regex: /\butility knife\b/i },
+    { label: "Putty knife", regex: /\bputty knife\b/i },
+    { label: "Caulk gun", regex: /\bcaulk gun\b/i },
+    { label: "Voltage tester", regex: /\b(voltage tester|multimeter)\b/i },
+    { label: "Drill", regex: /\bdrill\b/i },
+    { label: "Allen key", regex: /\b(allen key|hex key)\b/i },
+  ];
+
+  for (const assistantText of assistantTexts) {
+    const lines = assistantText.split(/\r?\n+/);
+    for (const rawLine of lines) {
+      const line = cleanBriefLine(rawLine);
+      if (!line) continue;
+      if (!toolContextRegex.test(line) && !/^tools?\b[:\s-]/i.test(line)) {
+        continue;
+      }
+      for (const tool of toolPatterns) {
+        if (tool.regex.test(line)) {
+          pushUnique(tools, tool.label, 4);
+        }
+      }
+    }
+  }
+  return tools;
+};
+
+const buildRepairBrief = (messages: readonly ThreadMessage[]): RepairBrief => {
+  let userTurns = 0;
+  let assistantTurns = 0;
+  const assistantTexts: string[] = [];
+  for (const message of messages) {
+    const text = extractText(message).trim();
+    if (!text) continue;
+    if (message.role === "user") {
+      userTurns += 1;
+    }
+    if (message.role === "assistant") {
+      assistantTurns += 1;
+      assistantTexts.push(text);
+    }
+  }
+
+  const joinedAssistant = assistantTexts.join("\n");
+  const hasEnoughContext =
+    (userTurns >= 2 && assistantTurns >= 2) || assistantTurns >= 3;
+  if (!joinedAssistant.trim()) {
+    return {
+      status: "Waiting for diagnosis details",
+      summary: null,
+      category: null,
+      risk: null,
+      tools: [],
+    };
+  }
+  if (!hasEnoughContext) {
+    return {
+      status: "Collecting context from conversation",
+      summary: null,
+      category: null,
+      risk: null,
+      tools: [],
+    };
+  }
+
+  const summaryCandidateLines = joinedAssistant
+    .split(/\r?\n+/)
+    .map((line) => cleanBriefLine(line))
+    .filter((line) => line.length >= 35)
+    .filter(
+      (line) =>
+        /\b(likely|appears to be|root cause|caused by|issue is|problem is|sounds like|this indicates)\b/i.test(
+          line,
+        ) && !/\?$/.test(line),
+    );
+  const summary = summaryCandidateLines[0]
+    ? firstSentence(summaryCandidateLines[0])
+    : null;
+
+  const category = summary ? inferCategory(joinedAssistant) : null;
+  const risk = summary ? inferRisk(joinedAssistant) : null;
+  const tools = summary ? inferTools(assistantTexts) : [];
+  const status =
+    summary && tools.length > 0
+      ? "Diagnosis and tools ready"
+      : summary
+        ? "Issue identified"
+        : "Collecting diagnosis details";
+
+  return {
+    status,
+    summary,
+    category,
+    risk,
+    tools,
+  };
+};
+
 const createChatAdapter = (options?: {
   onEntitlements?: (entitlements: Entitlements) => void;
   onMessageActions?: (actions: MessageActions | null) => void;
-  anonymousId?: string | null;
-  threadId?: string | null;
+  getAnonymousId?: () => string | null | undefined;
+  getThreadId?: () => string | null | undefined;
   ensureThreadId?: (messageText: string | null) => Promise<string | null>;
   uploadAttachments?: (
     parts: Array<{ type: "image"; image: string; filename?: string }>,
@@ -401,15 +731,15 @@ const createChatAdapter = (options?: {
       const lastContent = lastMessage?.content;
       const imageParts = Array.isArray(lastContent)
         ? lastContent.filter(
-          (
-            part,
-          ): part is { type: "image"; image: string; filename?: string } =>
-            typeof part === "object" &&
-            part !== null &&
-            "type" in part &&
-            (part as { type?: string }).type === "image" &&
-            "image" in part,
-        )
+            (
+              part,
+            ): part is { type: "image"; image: string; filename?: string } =>
+              typeof part === "object" &&
+              part !== null &&
+              "type" in part &&
+              (part as { type?: string }).type === "image" &&
+              "image" in part,
+          )
         : [];
       const messageId =
         lastMessage && typeof lastMessage === "object" && "id" in lastMessage
@@ -433,33 +763,58 @@ const createChatAdapter = (options?: {
           throw new Error("ATTACHMENTS_FAILED");
         }
       }
+      const runtimeThreadId = options?.getThreadId?.() ?? null;
       const conversationId =
-        options?.threadId ??
-        (options?.ensureThreadId
-          ? await options.ensureThreadId(lastUserMessage || null)
-          : null);
+        runtimeThreadId && runtimeThreadId !== "new"
+          ? runtimeThreadId
+          : options?.ensureThreadId
+            ? await options.ensureThreadId(lastUserMessage || null)
+            : null;
       if (!conversationId) {
         throw new Error("Missing conversationId");
       }
-      const response = await fetch("/api/ai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          conversationId,
-          message: lastUserMessage,
-          turnId: lastUserMessageId || undefined,
-          userCountry,
-          userLanguage: locale,
-          threadContext: "web-chat",
-          anonymousId: options?.anonymousId ?? undefined,
-          attachments:
-            messages[messages.length - 1]?.role === "user" &&
-              uploadedAttachments.length > 0
-              ? uploadedAttachments
-              : undefined,
-        }),
-        signal: abortSignal,
+      const requestBody = JSON.stringify({
+        conversationId,
+        message: lastUserMessage,
+        turnId: lastUserMessageId || undefined,
+        userCountry,
+        userLanguage: locale,
+        threadContext: "web-chat",
+        anonymousId: options?.getAnonymousId?.() ?? undefined,
+        attachments:
+          messages[messages.length - 1]?.role === "user" &&
+          uploadedAttachments.length > 0
+            ? uploadedAttachments
+            : undefined,
       });
+      const endpointCandidates = ["/api/repair-assistant", "/api/ai"];
+      let response: Response | null = null;
+      let requestError: unknown = null;
+      for (const endpoint of endpointCandidates) {
+        try {
+          const candidate = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: requestBody,
+            signal: abortSignal,
+          });
+          if (candidate.status === 404) {
+            continue;
+          }
+          response = candidate;
+          break;
+        } catch (error) {
+          if (abortSignal.aborted) {
+            throw error;
+          }
+          requestError = error;
+        }
+      }
+      if (!response) {
+        throw requestError instanceof Error
+          ? requestError
+          : new Error("Chat request failed.");
+      }
 
       if (!response.ok || !response.body) {
         let errorMessage = "Chat API error";
@@ -496,6 +851,62 @@ const createChatAdapter = (options?: {
           // ignore parse failures
         }
         throw new Error(errorMessage);
+      }
+
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        try {
+          const payload = (await response.json()) as {
+            text?: string;
+            error?: string;
+            entitlements?: unknown;
+            actions?: MessageActions;
+          };
+
+          const entitlements = ClientEntitlementsSchema.safeParse(
+            payload?.entitlements,
+          );
+          if (entitlements.success) {
+            options?.onEntitlements?.(entitlements.data);
+          }
+          if (payload?.actions?.actions?.length) {
+            options?.onMessageActions?.(payload.actions);
+          }
+
+          if (payload?.error) {
+            yield {
+              content: [
+                {
+                  type: "text",
+                  text: payload.error,
+                },
+              ],
+              status: {
+                type: "incomplete",
+                reason: "error",
+                error: "api_error",
+              },
+            };
+            return;
+          }
+
+          yield {
+            content: [{ type: "text", text: payload?.text ?? "" }],
+            status: { type: "complete", reason: "stop" },
+          };
+          return;
+        } catch {
+          yield {
+            content: [
+              {
+                type: "text",
+                text: "Sorry, we could not parse the response. Please try again.",
+              },
+            ],
+            status: { type: "incomplete", reason: "error", error: "api_error" },
+          };
+          return;
+        }
       }
 
       const reader = response.body.getReader();
@@ -745,6 +1156,34 @@ const CloseIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+const ChevronLeftIcon = ({ className }: { className?: string }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={cn("h-4 w-4", className)}
+  >
+    <polyline points="15 18 9 12 15 6" />
+  </svg>
+);
+
+const ChevronRightIcon = ({ className }: { className?: string }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={cn("h-4 w-4", className)}
+  >
+    <polyline points="9 18 15 12 9 6" />
+  </svg>
+);
+
 function WrenchIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -831,16 +1270,38 @@ const getUiAttachments = (
 
 const ChatMessage = () => {
   const role = useAssistantState((state) => state.message.role);
+  const currentMessageId = useAssistantState((state) => {
+    const message = state.message as ThreadMessage & { id?: string };
+    return typeof message.id === "string" ? message.id : null;
+  });
+  const lastAssistantMessageId = useAssistantState((state) => {
+    for (let i = state.thread.messages.length - 1; i >= 0; i -= 1) {
+      const message = state.thread.messages[i] as ThreadMessage & {
+        id?: string;
+      };
+      if (message?.role !== "assistant") continue;
+      return typeof message.id === "string" ? message.id : null;
+    }
+    return null;
+  });
+  const { messageActions } = useEntitlements();
   const isUser = role === "user";
 
   if (isUser) {
     return <UserMessage />;
   }
 
-  return <AssistantMessage />;
+  const showActions =
+    currentMessageId !== null &&
+    lastAssistantMessageId !== null &&
+    currentMessageId === lastAssistantMessageId;
+
+  return (
+    <AssistantMessage
+      actions={showActions ? messageActions?.actions : undefined}
+    />
+  );
 };
-
-
 
 const TypingIndicator = () => {
   const isRunning = useAssistantState((state) => state.thread.isRunning);
@@ -1148,6 +1609,13 @@ const Composer = ({
     return content;
   };
 
+  const appendAndRun = useCallback(
+    (content: ThreadUserMessagePart[]) => {
+      api.thread().append({ role: "user", content });
+    },
+    [api],
+  );
+
   return (
     <>
       <ComposerPrimitive.Root
@@ -1279,7 +1747,7 @@ const Composer = ({
                   if (!text && selectedFiles.length === 0) return;
                   const content = await buildUserContent(text, selectedFiles);
                   if (content.length > 0) {
-                    api.thread().append({ role: "user", content });
+                    appendAndRun(content);
                     setDraft("");
                     handleRemoveFile();
                   }
@@ -1449,7 +1917,7 @@ const Composer = ({
                   if (!text && selectedFiles.length === 0) return;
                   const content = await buildUserContent(text, selectedFiles);
                   if (content.length > 0) {
-                    api.thread().append({ role: "user", content });
+                    appendAndRun(content);
                     setDraft("");
                     handleRemoveFile();
                   }
@@ -1514,6 +1982,8 @@ export default function GrokThread({
   header,
   initialThreadId = null,
   initialDraft,
+  initialDraftToken,
+  initialLaunchToken,
   onThreadChange,
 }: {
   onChatStart?: () => void;
@@ -1522,20 +1992,14 @@ export default function GrokThread({
   header?: React.ReactNode;
   initialThreadId?: string | null;
   initialDraft?: string;
+  initialDraftToken?: string;
+  initialLaunchToken?: string;
   onThreadChange?: (threadId: string | null) => void;
 }) {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const queryClient = useQueryClient();
   const { data: initialEntitlements } = useEntitlementsQuery();
-  const [guestChatId, setGuestChatId] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-    const existing = localStorage.getItem("fixly_guest_chat_id");
-    if (existing) return existing;
-    if (isLoading || isAuthenticated) return null;
-    const created = buildGuestChatId();
-    localStorage.setItem("fixly_guest_chat_id", created);
-    return created;
-  });
+  const [guestChatId, setGuestChatId] = useState<string | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const {
     selectedLanguage,
@@ -1565,6 +2029,9 @@ export default function GrokThread({
   const [activeThreadId, setActiveThreadId] = useState<string | null>(
     initialThreadId,
   );
+  const activeThreadRuntimeRef = useRef<string | null>(initialThreadId ?? null);
+  const guestChatIdRuntimeRef = useRef<string | null>(null);
+  const isAuthenticatedRuntimeRef = useRef(isAuthenticated);
   const threadCreatePromiseRef = useRef<Promise<string> | null>(null);
   const lastNotifiedThreadRef = useRef<string | null>(initialThreadId ?? null);
   const [resetThreadToken, setResetThreadToken] = useState(0);
@@ -1585,32 +2052,25 @@ export default function GrokThread({
     api.chatHistory.listThreadsForUser,
     isAuthenticated && canUseChatHistory && showHistorySidebar ? {} : "skip",
   ) as HistoryThread[] | undefined;
+  const hasStableThreadId = Boolean(activeThreadId) && activeThreadId !== "new";
+  const canFetchThreadMessages = hasStableThreadId;
+  const canFetchThreadSummary = hasStableThreadId;
   const threadSummary = useQuery(
     api.chatHistory.getThreadSummaryForActor,
-    activeThreadId && canUseChatHistory
+    canFetchThreadSummary && canUseChatHistory
       ? {
-        threadId: activeThreadId as Id<"chatThreads">,
-        anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
-      }
+          threadId: activeThreadId as Id<"chatThreads">,
+          anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
+        }
       : "skip",
-  ) as
-    | {
-      id: Id<"chatThreads">;
-      title: string;
-      updatedAt: number;
-      lastPreview: string;
-    }
-    | null
-    | undefined;
-  const canFetchThreadMessages =
-    Boolean(activeThreadId) && Boolean(threadSummary);
+  ) as ThreadSummary | null | undefined;
   const threadMessages = useQuery(
     api.chatHistory.getThreadMessagesForActor,
     canFetchThreadMessages && canUseChatHistory
       ? {
-        threadId: activeThreadId as Id<"chatThreads">,
-        anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
-      }
+          threadId: activeThreadId as Id<"chatThreads">,
+          anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
+        }
       : "skip",
   ) as HistoryMessage[] | undefined;
   const createThread = useMutation(api.chatHistory.createThread);
@@ -1619,6 +2079,16 @@ export default function GrokThread({
   const mergeGuestThreads = useMutation(api.chatHistory.mergeGuestThreads);
   const renameThread = useMutation(api.chatHistory.renameThread);
   const deleteThread = useMutation(api.chatHistory.deleteThread);
+  const setThreadStatus = useMutation(api.chatHistory.setThreadStatusForActor);
+  useEffect(() => {
+    activeThreadRuntimeRef.current = activeThreadId;
+  }, [activeThreadId]);
+  useEffect(() => {
+    guestChatIdRuntimeRef.current = guestChatId;
+  }, [guestChatId]);
+  useEffect(() => {
+    isAuthenticatedRuntimeRef.current = isAuthenticated;
+  }, [isAuthenticated]);
   const uploadedAttachmentsRef = useRef<Map<string, ChatAttachment[]>>(
     new Map(),
   );
@@ -1685,21 +2155,36 @@ export default function GrokThread({
   const createGuestChatId = buildGuestChatId;
   const ensureThreadId = useCallback(
     async (messageText: string | null) => {
-      if (activeThreadId) {
-        return activeThreadId;
+      const runtimeActiveThreadId = activeThreadRuntimeRef.current;
+      if (runtimeActiveThreadId && runtimeActiveThreadId !== "new") {
+        return runtimeActiveThreadId;
+      }
+      if (typeof window !== "undefined") {
+        const path = window.location.pathname;
+        if (path.startsWith("/c/")) {
+          const routeThreadId = path.slice(3).split("/")[0]?.trim() ?? "";
+          if (routeThreadId && routeThreadId !== "new") {
+            if (activeThreadRuntimeRef.current !== routeThreadId) {
+              activeThreadRuntimeRef.current = routeThreadId;
+              setActiveThreadId(routeThreadId);
+            }
+            return routeThreadId;
+          }
+        }
       }
       if (threadCreatePromiseRef.current) {
         return threadCreatePromiseRef.current;
       }
-      let resolvedGuestChatId = guestChatId;
+      let resolvedGuestChatId = guestChatIdRuntimeRef.current;
       if (
-        !isAuthenticated &&
+        !isAuthenticatedRuntimeRef.current &&
         !resolvedGuestChatId &&
         typeof window !== "undefined"
       ) {
         const created = createGuestChatId();
         localStorage.setItem("fixly_guest_chat_id", created);
         setGuestChatId(created);
+        guestChatIdRuntimeRef.current = created;
         resolvedGuestChatId = created;
       }
       const titleSource = messageText?.trim() || "Chat";
@@ -1707,12 +2192,13 @@ export default function GrokThread({
         titleSource.split("\n")[0].slice(0, 48) || "New repair chat";
       const promise = createThread({
         title,
-        guestChatId: isAuthenticated
+        guestChatId: isAuthenticatedRuntimeRef.current
           ? undefined
           : (resolvedGuestChatId ?? undefined),
       })
         .then((threadId) => {
           setActiveThreadId(threadId);
+          activeThreadRuntimeRef.current = threadId;
           return String(threadId);
         })
         .finally(() => {
@@ -1721,15 +2207,7 @@ export default function GrokThread({
       threadCreatePromiseRef.current = promise;
       return promise;
     },
-    [
-      activeThreadId,
-      createGuestChatId,
-      createThread,
-      guestChatId,
-      isAuthenticated,
-      setActiveThreadId,
-      setGuestChatId,
-    ],
+    [createGuestChatId, createThread, setActiveThreadId, setGuestChatId],
   );
   const chatAdapter = useMemo(
     () =>
@@ -1739,16 +2217,14 @@ export default function GrokThread({
           setEntitlementsWithSource(next, "api");
         },
         onMessageActions: setMessageActions,
-        anonymousId: guestChatId,
-        threadId: activeThreadId,
+        getAnonymousId: () => guestChatIdRuntimeRef.current,
+        getThreadId: () => activeThreadRuntimeRef.current,
         ensureThreadId,
         uploadAttachments,
         getRegisteredAttachments,
         registerAttachments,
       }),
     [
-      guestChatId,
-      activeThreadId,
       ensureThreadId,
       setEntitlementsWithSource,
       uploadAttachments,
@@ -1777,24 +2253,13 @@ export default function GrokThread({
   }, [initialThreadId, setActiveThreadId]);
 
   useEffect(() => {
-    if (!activeThreadId) return;
-    if (isLoading) return;
-    if (threadSummary === undefined) return;
-    if (threadSummary !== null) return;
-    setActiveThreadId(null);
-    setResetThreadToken((value) => value + 1);
-    notifyThreadChange(null);
-  }, [
-    activeThreadId,
-    isLoading,
-    notifyThreadChange,
-    threadSummary,
-    setActiveThreadId,
-  ]);
-
-  useEffect(() => {
     if (typeof window === "undefined") return;
     if (isLoading || isAuthenticated || guestChatId) return;
+    const existing = localStorage.getItem("fixly_guest_chat_id");
+    if (existing) {
+      setGuestChatId(existing);
+      return;
+    }
     const created = buildGuestChatId();
     localStorage.setItem("fixly_guest_chat_id", created);
     setGuestChatId(created);
@@ -1816,7 +2281,7 @@ export default function GrokThread({
         localStorage.removeItem("fixly_guest_chat_id");
         setGuestChatId(null);
       })
-      .catch(() => { });
+      .catch(() => {});
   }, [guestChatId, isAuthenticated, mergeGuestThreads]);
 
   useEffect(() => {
@@ -1879,7 +2344,10 @@ export default function GrokThread({
           inlineThread={inlineThread}
           header={header}
           initialDraft={initialDraft}
+          initialDraftToken={initialDraftToken}
+          initialLaunchToken={initialLaunchToken}
           threads={threads}
+          threadSummary={threadSummary}
           threadMessages={threadMessages}
           activeThreadId={activeThreadId}
           setActiveThreadId={setActiveThreadId}
@@ -1887,6 +2355,7 @@ export default function GrokThread({
           appendMessages={appendMessages}
           renameThread={renameThread}
           deleteThread={deleteThread}
+          setThreadStatus={setThreadStatus}
           getRegisteredAttachments={getRegisteredAttachments}
           selectedFiles={selectedFiles}
           setSelectedFiles={setSelectedFiles}
@@ -1918,7 +2387,10 @@ const ChatThreadContent = ({
   inlineThread,
   header,
   initialDraft,
+  initialDraftToken,
+  initialLaunchToken,
   threads,
+  threadSummary,
   threadMessages,
   activeThreadId,
   setActiveThreadId,
@@ -1926,6 +2398,7 @@ const ChatThreadContent = ({
   appendMessages,
   renameThread,
   deleteThread,
+  setThreadStatus,
   getRegisteredAttachments,
   selectedFiles,
   setSelectedFiles,
@@ -1950,6 +2423,7 @@ const ChatThreadContent = ({
   inlineThread: boolean;
   header?: React.ReactNode;
   threads?: HistoryThread[];
+  threadSummary?: ThreadSummary | null;
   threadMessages?: HistoryMessage[];
   activeThreadId: string | null;
   setActiveThreadId: (value: string | null) => void;
@@ -1973,6 +2447,11 @@ const ChatThreadContent = ({
     title: string;
   }) => Promise<null>;
   deleteThread: (args: { threadId: Id<"chatThreads"> }) => Promise<null>;
+  setThreadStatus: (args: {
+    threadId: Id<"chatThreads">;
+    anonymousId?: string;
+    status: "ongoing" | "finished";
+  }) => Promise<null>;
   getRegisteredAttachments: (messageId?: string) => ChatAttachment[] | null;
   selectedFiles: File[];
   setSelectedFiles: Dispatch<SetStateAction<File[]>>;
@@ -1985,21 +2464,37 @@ const ChatThreadContent = ({
   notifyThreadChange?: (threadId: string | null) => void;
   resetThreadToken: number;
   initialDraft?: string;
+  initialDraftToken?: string;
+  initialLaunchToken?: string;
 }) => {
   const { entitlements, messageActions, setMessageActions } = useEntitlements();
-  const api = useAssistantApi();
+  const assistantApi = useAssistantApi();
   const creditsValue =
     typeof entitlements?.credits === "number" ? entitlements.credits : null;
   const [isContextOpen, setIsContextOpen] = useState(false);
+  const [repairNote, setRepairNote] = useState("");
+  const [toolsList, setToolsList] = useState("");
+  const [isBootstrappingDiagnosis, setIsBootstrappingDiagnosis] =
+    useState(false);
+  const diagnosisBootstrapStartedAtRef = useRef<number | null>(null);
+  const loadedLaunchTokenRef = useRef<string | null>(null);
+  const pendingLaunchPayloadRef = useRef<PendingLaunchPayload | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOpen = () => setIsContextOpen(true);
+    window.addEventListener("fixly-context-open", handleOpen);
+    return () => window.removeEventListener("fixly-context-open", handleOpen);
+  }, []);
 
   const handleSuggestionClick = useCallback(
     (text: string) => {
-      api.thread().append({
+      assistantApi.thread().append({
         role: "user",
         content: [{ type: "text", text }],
       });
     },
-    [api],
+    [assistantApi],
   );
   // Keep draft local so the input stays responsive even if composer state stalls.
   const [draft, setDraft] = useState(initialDraft ?? "");
@@ -2019,13 +2514,38 @@ const ChatThreadContent = ({
   const lastAssistantLengthRef = useRef(0);
 
   useEffect(() => {
+    const token = initialDraftToken?.trim();
+    if (token && consumedInitialDraftTokens.has(token)) {
+      setDraft("");
+      return;
+    }
     if (!initialDraft) return;
     setDraft((prev) => (prev.trim().length > 0 ? prev : initialDraft));
-  }, [initialDraft]);
+  }, [initialDraft, initialDraftToken]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const launchToken = initialLaunchToken?.trim();
+    if (!launchToken) {
+      loadedLaunchTokenRef.current = null;
+      pendingLaunchPayloadRef.current = null;
+      return;
+    }
+    if (loadedLaunchTokenRef.current === launchToken) return;
+    loadedLaunchTokenRef.current = launchToken;
+    const storageKey = `fixly.pending-chat.${launchToken}`;
+    const raw = window.sessionStorage.getItem(storageKey);
+    if (raw) {
+      window.sessionStorage.removeItem(storageKey);
+    }
+    const payload = parsePendingLaunchPayload(raw);
+    pendingLaunchPayloadRef.current = payload;
+    if (!initialDraft && payload?.text) {
+      setDraft((prev) => (prev.trim().length > 0 ? prev : payload.text));
+    }
+  }, [initialDraft, initialLaunchToken]);
   const loadedThreadRef = useRef<string | null>(null);
   const lastPersistedCountRef = useRef(0);
   const isPersistingRef = useRef(false);
-  const isCreatingThreadRef = useRef(false);
   const activeThreadIdRef = useRef<string | null>(activeThreadId);
   const lastUserText = useAssistantState((state) => {
     const messages = state.thread.messages;
@@ -2063,14 +2583,682 @@ const ChatThreadContent = ({
   const threadMessagesState = useAssistantState(
     (state) => state.thread.messages,
   );
+  const stalledFallbackRequestRef = useRef<string | null>(null);
   const isThreadEmpty = useAssistantState(
     (state) => state.thread.messages.length === 0,
   );
+  useEffect(() => {
+    if (isThreadEmpty) {
+      setIsContextOpen(false);
+    }
+  }, [isThreadEmpty]);
+
+  const ensureConversationIdForFallback = useCallback(
+    async (messageText: string) => {
+      const currentThreadId = activeThreadIdRef.current ?? activeThreadId;
+      if (currentThreadId && currentThreadId !== "new") {
+        return currentThreadId;
+      }
+
+      let resolvedGuestChatId = guestChatId ?? null;
+      if (
+        !isAuthenticated &&
+        !resolvedGuestChatId &&
+        typeof window !== "undefined"
+      ) {
+        const created = createGuestChatId();
+        localStorage.setItem("fixly_guest_chat_id", created);
+        setGuestChatId(created);
+        resolvedGuestChatId = created;
+      }
+
+      const titleSource = messageText.trim() || "Chat";
+      const title =
+        titleSource.split("\n")[0].slice(0, 48) || "New repair chat";
+      const createdThreadId = await createThread({
+        title,
+        guestChatId: isAuthenticated
+          ? undefined
+          : (resolvedGuestChatId ?? undefined),
+      });
+      const threadIdString = String(createdThreadId);
+      activeThreadIdRef.current = threadIdString;
+      setActiveThreadId(threadIdString);
+      return threadIdString;
+    },
+    [
+      activeThreadId,
+      createGuestChatId,
+      createThread,
+      guestChatId,
+      isAuthenticated,
+      setActiveThreadId,
+      setGuestChatId,
+    ],
+  );
+
+  const requestAssistantFallback = useCallback(
+    async ({
+      conversationId,
+      message,
+      turnId,
+      anonymousId,
+    }: {
+      conversationId: string;
+      message: string;
+      turnId?: string;
+      anonymousId?: string;
+    }) => {
+      const requestBody = JSON.stringify({
+        conversationId,
+        message,
+        turnId,
+        userCountry:
+          typeof navigator !== "undefined"
+            ? getCountryFromLocale(navigator.language || "en-US")
+            : "unknown",
+        userLanguage:
+          typeof navigator !== "undefined"
+            ? detectLanguageCode(message, navigator.language || "en-US")
+            : "en",
+        threadContext: "web-chat",
+        anonymousId,
+      });
+
+      const endpoints = ["/api/repair-assistant", "/api/ai"];
+      let response: Response | null = null;
+      let lastError: unknown = null;
+
+      for (const endpoint of endpoints) {
+        try {
+          const candidate = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: requestBody,
+          });
+          if (candidate.status === 404) continue;
+          response = candidate;
+          break;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+
+      if (!response) {
+        throw lastError instanceof Error
+          ? lastError
+          : new Error("Chat request failed");
+      }
+
+      const contentType = response.headers.get("content-type") ?? "";
+
+      if (!response.ok) {
+        let errorText = "Failed to generate response.";
+        let actions: ActionItem[] | null = null;
+        try {
+          const payload = (await response.json()) as {
+            error?: string;
+            text?: string;
+            actions?: { actions?: ActionItem[] } | ActionItem[];
+          };
+          if (payload?.error) errorText = payload.error;
+          else if (payload?.text) errorText = payload.text;
+          if (Array.isArray(payload?.actions)) {
+            actions = payload.actions;
+          } else if (payload?.actions?.actions?.length) {
+            actions = payload.actions.actions;
+          }
+        } catch {
+          // Keep fallback error message.
+        }
+        return { text: errorText, actions };
+      }
+
+      if (contentType.includes("application/json")) {
+        const payload = (await response.json()) as {
+          text?: string;
+          actions?: { actions?: ActionItem[] };
+        };
+        return {
+          text: payload?.text ?? "",
+          actions: payload?.actions?.actions ?? null,
+        };
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error("Missing response body");
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let assistantText = "";
+      let actions: ActionItem[] | null = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        let boundaryIndex = buffer.indexOf("\n\n");
+        while (boundaryIndex !== -1) {
+          const rawEvent = buffer.slice(0, boundaryIndex);
+          buffer = buffer.slice(boundaryIndex + 2);
+          boundaryIndex = buffer.indexOf("\n\n");
+
+          let eventName = "message";
+          let data = "";
+          for (const line of rawEvent.split("\n")) {
+            if (line.startsWith("event:")) {
+              eventName = line.replace("event:", "").trim();
+            } else if (line.startsWith("data:")) {
+              const lineData = line.slice(5).replace(/^ /, "");
+              data = data ? `${data}\n${lineData}` : lineData;
+            }
+          }
+
+          if (eventName === "delta") {
+            try {
+              const payload = JSON.parse(data) as { text?: string };
+              assistantText += payload?.text ?? "";
+            } catch {
+              // Ignore malformed chunk.
+            }
+          }
+
+          if (eventName === "actions") {
+            try {
+              const payload = JSON.parse(data) as { actions?: ActionItem[] };
+              actions = payload?.actions ?? null;
+            } catch {
+              // Ignore malformed chunk.
+            }
+          }
+
+          if (eventName === "done") {
+            return { text: assistantText, actions };
+          }
+        }
+      }
+
+      return { text: assistantText, actions };
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const state = assistantApi.thread().getState();
+    if (state.isRunning) return;
+
+    const lastIndex = state.messages.length - 1;
+    if (lastIndex < 0) {
+      stalledFallbackRequestRef.current = null;
+      return;
+    }
+    const lastMessage = state.messages[lastIndex] as
+      | (ThreadMessage & { id?: string })
+      | undefined;
+    if (!lastMessage || lastMessage.role !== "user") {
+      stalledFallbackRequestRef.current = null;
+      return;
+    }
+
+    const assistantAfterUser = state.messages
+      .slice(lastIndex + 1)
+      .some((message) => message.role === "assistant");
+    if (assistantAfterUser) return;
+
+    const userText = extractText(lastMessage).trim();
+    if (!userText) return;
+
+    const threadScope = activeThreadIdRef.current ?? activeThreadId ?? "new";
+    const userKey =
+      typeof lastMessage.id === "string"
+        ? `${threadScope}:${lastMessage.id}`
+        : `${threadScope}:${state.messages.length}:${userText.slice(0, 120)}`;
+
+    if (stalledFallbackRequestRef.current === userKey) return;
+
+    const timeoutId = window.setTimeout(() => {
+      const latestState = assistantApi.thread().getState();
+      if (latestState.isRunning) return;
+      const latestLast = latestState.messages[
+        latestState.messages.length - 1
+      ] as (ThreadMessage & { id?: string }) | undefined;
+      if (!latestLast || latestLast.role !== "user") return;
+
+      const latestText = extractText(latestLast).trim();
+      if (!latestText) return;
+      const latestThreadScope =
+        activeThreadIdRef.current ?? activeThreadId ?? "new";
+      const latestKey =
+        typeof latestLast.id === "string"
+          ? `${latestThreadScope}:${latestLast.id}`
+          : `${latestThreadScope}:${latestState.messages.length}:${latestText.slice(0, 120)}`;
+
+      if (stalledFallbackRequestRef.current === latestKey) return;
+      stalledFallbackRequestRef.current = latestKey;
+
+      void (async () => {
+        try {
+          const conversationId =
+            await ensureConversationIdForFallback(latestText);
+          const result = await requestAssistantFallback({
+            conversationId,
+            message: latestText,
+            turnId:
+              typeof latestLast.id === "string" ? latestLast.id : undefined,
+            anonymousId: isAuthenticated
+              ? undefined
+              : (guestChatId ?? undefined),
+          });
+
+          if (result.actions && result.actions.length > 0) {
+            setMessageActions({ actions: result.actions });
+          }
+
+          const current = assistantApi.thread().getState();
+          const currentLast = current.messages[current.messages.length - 1] as
+            | (ThreadMessage & { id?: string })
+            | undefined;
+          if (!currentLast || currentLast.role !== "user") return;
+          const currentText = extractText(currentLast).trim();
+          const currentThreadScope =
+            activeThreadIdRef.current ?? activeThreadId ?? "new";
+          const currentKey =
+            typeof currentLast.id === "string"
+              ? `${currentThreadScope}:${currentLast.id}`
+              : `${currentThreadScope}:${current.messages.length}:${currentText.slice(0, 120)}`;
+          if (currentKey !== latestKey) return;
+
+          const safeReply =
+            result.text.trim() ||
+            "I could not generate a response right now. Please try again.";
+          assistantApi.thread().append({
+            role: "assistant",
+            content: [{ type: "text", text: safeReply }],
+          });
+        } catch (error) {
+          const current = assistantApi.thread().getState();
+          const currentLast = current.messages[current.messages.length - 1] as
+            | (ThreadMessage & { id?: string })
+            | undefined;
+          if (!currentLast || currentLast.role !== "user") return;
+          const currentText = extractText(currentLast).trim();
+          const currentThreadScope =
+            activeThreadIdRef.current ?? activeThreadId ?? "new";
+          const currentKey =
+            typeof currentLast.id === "string"
+              ? `${currentThreadScope}:${currentLast.id}`
+              : `${currentThreadScope}:${current.messages.length}:${currentText.slice(0, 120)}`;
+          if (currentKey !== latestKey) return;
+
+          const message =
+            error instanceof Error && error.message
+              ? error.message
+              : "Failed to generate response.";
+          assistantApi.thread().append({
+            role: "assistant",
+            content: [{ type: "text", text: message }],
+          });
+        } finally {
+          if (stalledFallbackRequestRef.current === latestKey) {
+            stalledFallbackRequestRef.current = null;
+          }
+        }
+      })();
+    }, 1800);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [
+    assistantApi,
+    createGuestChatId,
+    ensureConversationIdForFallback,
+    activeThreadId,
+    guestChatId,
+    isAuthenticated,
+    requestAssistantFallback,
+    setMessageActions,
+    threadMessagesState,
+  ]);
+  const hasStableThreadId = Boolean(activeThreadId) && activeThreadId !== "new";
+  const threadLifecycleStatus = threadSummary?.status ?? "ongoing";
+  const [isUpdatingThreadStatus, setIsUpdatingThreadStatus] = useState(false);
+  const handleToggleThreadStatus = useCallback(async () => {
+    if (isUpdatingThreadStatus) return;
+    const threadId = activeThreadIdRef.current ?? activeThreadId;
+    if (!threadId || threadId === "new") return;
+    setIsUpdatingThreadStatus(true);
+    try {
+      const nextStatus =
+        threadLifecycleStatus === "finished" ? "ongoing" : "finished";
+      await setThreadStatus({
+        threadId: threadId as Id<"chatThreads">,
+        anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
+        status: nextStatus,
+      });
+    } finally {
+      setIsUpdatingThreadStatus(false);
+    }
+  }, [
+    activeThreadId,
+    guestChatId,
+    isAuthenticated,
+    isUpdatingThreadStatus,
+    setThreadStatus,
+    threadLifecycleStatus,
+  ]);
+  const threadNote = useQuery(
+    api.chatHistory.getThreadNoteForActor,
+    hasStableThreadId && canUseChatHistory
+      ? {
+          threadId: activeThreadId as Id<"chatThreads">,
+          anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
+        }
+      : "skip",
+  ) as string | undefined;
+  const persistThreadNote = useMutation(api.chatHistory.setThreadNoteForActor);
+  const repairNoteRef = useRef("");
+  const toolsListRef = useRef("");
+  const repairNoteSaveTimerRef = useRef<number | null>(null);
+  const loadedRepairNoteThreadRef = useRef<string | null>(null);
+  const previousRepairNoteThreadRef = useRef<string | null>(activeThreadId);
+  const lastSavedRepairPayloadRef = useRef("");
+
+  useEffect(() => {
+    repairNoteRef.current = repairNote;
+  }, [repairNote]);
+
+  useEffect(() => {
+    toolsListRef.current = toolsList;
+  }, [toolsList]);
+
+  const saveRepairWorkspace = useCallback(
+    async (
+      noteValue: string,
+      toolsListValue: string,
+      threadIdOverride?: string | null,
+    ) => {
+      if (!canUseChatHistory) return;
+      const threadId =
+        threadIdOverride ?? activeThreadIdRef.current ?? activeThreadId;
+      if (!threadId || threadId === "new") return;
+      const payloadToSave = serializePersistedRepairWorkspace(
+        noteValue,
+        toolsListValue,
+      );
+      if (
+        loadedRepairNoteThreadRef.current === threadId &&
+        payloadToSave === lastSavedRepairPayloadRef.current
+      ) {
+        return;
+      }
+      try {
+        await persistThreadNote({
+          threadId: threadId as Id<"chatThreads">,
+          anonymousId: isAuthenticated ? undefined : (guestChatId ?? undefined),
+          note: payloadToSave,
+        });
+        lastSavedRepairPayloadRef.current = payloadToSave;
+        loadedRepairNoteThreadRef.current = threadId;
+      } catch {
+        // Keep the local textarea state intact and retry on next edit/blur.
+      }
+    },
+    [
+      activeThreadId,
+      canUseChatHistory,
+      guestChatId,
+      isAuthenticated,
+      persistThreadNote,
+    ],
+  );
+
+  useEffect(() => {
+    if (!activeThreadId || activeThreadId === "new") {
+      setRepairNote("");
+      setToolsList("");
+      repairNoteRef.current = "";
+      toolsListRef.current = "";
+      loadedRepairNoteThreadRef.current = null;
+      lastSavedRepairPayloadRef.current = "";
+      return;
+    }
+    if (threadNote === undefined) return;
+    if (loadedRepairNoteThreadRef.current === activeThreadId) return;
+    const parsedWorkspace = parsePersistedRepairWorkspace(threadNote);
+    setRepairNote(parsedWorkspace.note);
+    setToolsList(parsedWorkspace.toolsList);
+    repairNoteRef.current = parsedWorkspace.note;
+    toolsListRef.current = parsedWorkspace.toolsList;
+    loadedRepairNoteThreadRef.current = activeThreadId;
+    lastSavedRepairPayloadRef.current = serializePersistedRepairWorkspace(
+      parsedWorkspace.note,
+      parsedWorkspace.toolsList,
+    );
+  }, [activeThreadId, threadNote]);
+
+  useEffect(() => {
+    const previousThreadId = previousRepairNoteThreadRef.current;
+    if (previousThreadId && previousThreadId !== activeThreadId) {
+      if (repairNoteSaveTimerRef.current !== null) {
+        window.clearTimeout(repairNoteSaveTimerRef.current);
+        repairNoteSaveTimerRef.current = null;
+      }
+      void saveRepairWorkspace(
+        repairNoteRef.current,
+        toolsListRef.current,
+        previousThreadId,
+      );
+    }
+    previousRepairNoteThreadRef.current = activeThreadId;
+  }, [activeThreadId, saveRepairWorkspace]);
+
+  const scheduleRepairWorkspaceSave = useCallback(() => {
+    if (repairNoteSaveTimerRef.current !== null) {
+      window.clearTimeout(repairNoteSaveTimerRef.current);
+    }
+    repairNoteSaveTimerRef.current = window.setTimeout(() => {
+      repairNoteSaveTimerRef.current = null;
+      void saveRepairWorkspace(repairNoteRef.current, toolsListRef.current);
+    }, 450);
+  }, [saveRepairWorkspace]);
+
+  const handleRepairNoteChange = useCallback(
+    (value: string) => {
+      setRepairNote(value);
+      repairNoteRef.current = value;
+      scheduleRepairWorkspaceSave();
+    },
+    [scheduleRepairWorkspaceSave],
+  );
+
+  const handleRepairNoteBlur = useCallback(() => {
+    if (repairNoteSaveTimerRef.current !== null) {
+      window.clearTimeout(repairNoteSaveTimerRef.current);
+      repairNoteSaveTimerRef.current = null;
+    }
+    void saveRepairWorkspace(repairNoteRef.current, toolsListRef.current);
+  }, [saveRepairWorkspace]);
+
+  const handleToolsListChange = useCallback(
+    (value: string) => {
+      setToolsList(value);
+      toolsListRef.current = value;
+      scheduleRepairWorkspaceSave();
+    },
+    [scheduleRepairWorkspaceSave],
+  );
+
+  const handleToolsListBlur = useCallback(() => {
+    if (repairNoteSaveTimerRef.current !== null) {
+      window.clearTimeout(repairNoteSaveTimerRef.current);
+      repairNoteSaveTimerRef.current = null;
+    }
+    void saveRepairWorkspace(repairNoteRef.current, toolsListRef.current);
+  }, [saveRepairWorkspace]);
+
+  useEffect(() => {
+    return () => {
+      if (repairNoteSaveTimerRef.current !== null) {
+        window.clearTimeout(repairNoteSaveTimerRef.current);
+        repairNoteSaveTimerRef.current = null;
+      }
+      const threadId = activeThreadIdRef.current;
+      if (threadId && threadId !== "new") {
+        void saveRepairWorkspace(
+          repairNoteRef.current,
+          toolsListRef.current,
+          threadId,
+        );
+      }
+    };
+  }, [saveRepairWorkspace]);
+  useEffect(() => {
+    const prompt = initialDraft?.trim() ?? "";
+    const token = initialDraftToken?.trim();
+    const pendingLaunch = pendingLaunchPayloadRef.current;
+    const launchText = pendingLaunch?.text?.trim() ?? "";
+    const launchAttachments = pendingLaunch?.attachments ?? [];
+    const effectivePrompt = prompt || launchText;
+    const hasLaunchContent =
+      effectivePrompt.length > 0 || launchAttachments.length > 0;
+    if (!hasLaunchContent || !token) {
+      setIsBootstrappingDiagnosis(false);
+      diagnosisBootstrapStartedAtRef.current = null;
+      return;
+    }
+    if (consumedInitialDraftTokens.has(token)) {
+      pendingLaunchPayloadRef.current = null;
+      setDraft("");
+      return;
+    }
+    if (threadMessagesState.length > 0) return;
+    if (isRunning) return;
+
+    const launchContent: ThreadUserMessagePart[] = [];
+    for (const attachment of launchAttachments) {
+      if (!attachment.dataUrl?.startsWith("data:image/")) continue;
+      launchContent.push({
+        type: "image",
+        image: attachment.dataUrl,
+        filename: attachment.name,
+      });
+    }
+    if (effectivePrompt) {
+      launchContent.push({ type: "text", text: effectivePrompt });
+    }
+    if (launchContent.length === 0) return;
+
+    // Delay send slightly so React strict-mode throwaway mounts do not
+    // consume the token before the stable mount.
+    const timeoutId = window.setTimeout(() => {
+      if (consumedInitialDraftTokens.has(token)) {
+        pendingLaunchPayloadRef.current = null;
+        setDraft("");
+        return;
+      }
+      const state = assistantApi.thread().getState();
+      if (state.isRunning) {
+        pendingLaunchPayloadRef.current = null;
+        markInitialDraftTokenConsumed(token);
+        setDraft("");
+        return;
+      }
+
+      if (state.messages.length > 0) {
+        // Recover from stale/ghost local thread state on route transitions:
+        // starting a run with a missing parent can throw inside assistant-ui.
+        diagnosisBootstrapStartedAtRef.current = Date.now();
+        setIsBootstrappingDiagnosis(true);
+        assistantApi.thread().reset();
+        assistantApi.thread().append({
+          role: "user",
+          content: launchContent,
+        });
+        pendingLaunchPayloadRef.current = null;
+        markInitialDraftTokenConsumed(token);
+        setDraft("");
+        return;
+      }
+
+      assistantApi.thread().append({
+        role: "user",
+        content: launchContent,
+      });
+      pendingLaunchPayloadRef.current = null;
+      diagnosisBootstrapStartedAtRef.current = Date.now();
+      setIsBootstrappingDiagnosis(true);
+      markInitialDraftTokenConsumed(token);
+      setDraft("");
+    }, 120);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [
+    assistantApi,
+    initialDraft,
+    initialDraftToken,
+    initialLaunchToken,
+    isRunning,
+    threadMessagesState.length,
+  ]);
+  useEffect(() => {
+    if (!isBootstrappingDiagnosis) return;
+    const hasAssistantMessage = threadMessagesState.some(
+      (message) => message.role === "assistant",
+    );
+    if (!hasAssistantMessage && isRunning) return;
+    const startedAt = diagnosisBootstrapStartedAtRef.current ?? Date.now();
+    const elapsed = Date.now() - startedAt;
+    const remaining = Math.max(0, 1400 - elapsed);
+    const timeoutId = window.setTimeout(() => {
+      setIsBootstrappingDiagnosis(false);
+      diagnosisBootstrapStartedAtRef.current = null;
+    }, remaining);
+    return () => window.clearTimeout(timeoutId);
+  }, [isBootstrappingDiagnosis, isRunning, threadMessagesState]);
+
+  useEffect(() => {
+    if (!isBootstrappingDiagnosis) return;
+    const timeoutId = window.setTimeout(() => {
+      setIsBootstrappingDiagnosis(false);
+      diagnosisBootstrapStartedAtRef.current = null;
+    }, 6000);
+    return () => window.clearTimeout(timeoutId);
+  }, [isBootstrappingDiagnosis]);
   // Track if we are currently loading/syncing a historical thread to avoid flashing the empty hero state.
   const isThreadTransitioning =
-    Boolean(activeThreadId) && loadedThreadRef.current !== activeThreadId;
+    hasStableThreadId && loadedThreadRef.current !== activeThreadId;
+  const hasRuntimeMessages = threadMessagesState.length > 0;
   const shouldShowThreadLoading =
-    Boolean(activeThreadId) && threadMessagesState.length === 0;
+    hasStableThreadId &&
+    !hasRuntimeMessages &&
+    (authLoading ||
+      (canUseChatHistory &&
+        (threadMessages === undefined || isThreadTransitioning)));
+  const [threadLoadTimedOut, setThreadLoadTimedOut] = useState(false);
+  const showThreadLoading = shouldShowThreadLoading && !threadLoadTimedOut;
+  const isThreadLoadStalled =
+    shouldShowThreadLoading && threadLoadTimedOut && !hasRuntimeMessages;
+
+  useEffect(() => {
+    setThreadLoadTimedOut(false);
+  }, [activeThreadId]);
+
+  useEffect(() => {
+    if (hasRuntimeMessages && threadLoadTimedOut) {
+      setThreadLoadTimedOut(false);
+    }
+  }, [hasRuntimeMessages, threadLoadTimedOut]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!shouldShowThreadLoading) return;
+    const timeoutId = window.setTimeout(() => {
+      setThreadLoadTimedOut(true);
+    }, 6000);
+    return () => window.clearTimeout(timeoutId);
+  }, [shouldShowThreadLoading, activeThreadId]);
 
   const [viewerImage, setViewerImage] = useState<{
     url: string;
@@ -2116,14 +3304,9 @@ const ChatThreadContent = ({
     scrollToBottom,
   ]);
 
-    useEffect(() => {
-      activeThreadIdRef.current = activeThreadId;
-    }, [activeThreadId]);
-
-    useEffect(() => {
-      if (!initialDraft) return;
-      setDraft((prev) => (prev.trim().length > 0 ? prev : initialDraft));
-    }, [initialDraft]);
+  useEffect(() => {
+    activeThreadIdRef.current = activeThreadId;
+  }, [activeThreadId]);
 
   const clearTts = () => {
     ttsAbortControllersRef.current.forEach((controller) => controller.abort());
@@ -2193,8 +3376,16 @@ const ChatThreadContent = ({
 
   useEffect(() => {
     if (!canUseChatHistory || !activeThreadId || !threadMessages) return;
+    const isSwitchingThreads = loadedThreadRef.current !== activeThreadId;
+    if (isRunning) return;
+    if (isSwitchingThreads && threadMessages.length === 0) {
+      // Keep waiting for server history for this thread. Do not mark as loaded
+      // yet, otherwise a transient empty snapshot can lock the UI into a
+      // "new chat" state for historical threads.
+      return;
+    }
     const shouldHydrate =
-      loadedThreadRef.current !== activeThreadId ||
+      isSwitchingThreads ||
       (threadMessagesState.length === 0 && threadMessages.length > 0);
     if (!shouldHydrate) return;
     const initialMessages = threadMessages.map((message) => ({
@@ -2202,10 +3393,13 @@ const ChatThreadContent = ({
       content: buildHistoryContent(message),
     }));
     if (threadMessagesState.length > initialMessages.length) {
-      // Local runtime is ahead of server; wait for persistence to catch up.
+      // Local runtime is ahead of server; never downgrade local thread state.
+      if (isSwitchingThreads) {
+        loadedThreadRef.current = activeThreadId;
+      }
       return;
     }
-    api.thread().reset(initialMessages);
+    assistantApi.thread().reset(initialMessages);
     const lastActionMessage = [...threadMessages]
       .reverse()
       .find(
@@ -2234,14 +3428,24 @@ const ChatThreadContent = ({
     loadedThreadRef.current = activeThreadId;
     lastPersistedCountRef.current = initialMessages.length;
   }, [
-    api,
+    assistantApi,
     activeThreadId,
     canUseChatHistory,
+    isRunning,
     messageActions,
     setMessageActions,
     threadMessages,
     threadMessagesState.length,
   ]);
+
+  useEffect(() => {
+    // Once any runtime messages exist for the selected thread, consider the
+    // transition complete so UI can stabilize even if server query lags.
+    if (!activeThreadId) return;
+    if (threadMessagesState.length === 0) return;
+    if (loadedThreadRef.current === activeThreadId) return;
+    loadedThreadRef.current = activeThreadId;
+  }, [activeThreadId, threadMessagesState.length]);
 
   useEffect(() => {
     if (!activeThreadId) {
@@ -2252,8 +3456,8 @@ const ChatThreadContent = ({
 
   useEffect(() => {
     if (!resetThreadToken) return;
-    api.thread().reset();
-  }, [api, resetThreadToken]);
+    assistantApi.thread().reset();
+  }, [assistantApi, resetThreadToken]);
 
   useEffect(() => {
     if (!notifyThreadChange) return;
@@ -2379,83 +3583,6 @@ const ChatThreadContent = ({
 
   useEffect(() => {
     if (!shouldPersistHistory) return;
-    if (activeThreadId) return;
-    if (activeThreadIdRef.current) return;
-    if (isCreatingThreadRef.current) return;
-    const firstUserIndex = threadMessagesState.findIndex(
-      (message) => message.role === "user",
-    );
-    if (firstUserIndex === -1) return;
-    if (!isAuthenticated && !guestChatId && typeof window !== "undefined") {
-      const created = createGuestChatId();
-      localStorage.setItem("fixly_guest_chat_id", created);
-      setGuestChatId(created);
-      return;
-    }
-
-    isCreatingThreadRef.current = true;
-    const persist = async () => {
-      const firstUser = threadMessagesState[firstUserIndex];
-      const titleSource = firstUser ? extractText(firstUser).trim() : "Chat";
-      const title =
-        titleSource.split("\n")[0].slice(0, 48) || "New repair chat";
-      const threadId = await createThread({
-        title,
-        guestChatId: isAuthenticated ? undefined : (guestChatId ?? undefined),
-      });
-      setActiveThreadId(threadId);
-      loadedThreadRef.current = threadId;
-
-      const initialMessages = threadMessagesState
-        .slice(0, firstUserIndex + 1)
-        .map((message) => {
-          const contentText = extractText(message).trim();
-          const attachments = extractAttachmentsForMessage(message);
-          return {
-            role: message.role,
-            contentText,
-            attachments: attachments.length > 0 ? attachments : undefined,
-          };
-        })
-        .filter(
-          (message) =>
-            message.contentText.length > 0 ||
-            (message.attachments?.length ?? 0) > 0,
-        );
-
-      if (initialMessages.length > 0) {
-        await appendMessages({
-          threadId: threadId as Id<"chatThreads">,
-          guestChatId: guestChatId ?? undefined,
-          messages: initialMessages,
-        });
-        lastPersistedCountRef.current = firstUserIndex + 1;
-      } else {
-        lastPersistedCountRef.current = threadMessagesState.length;
-      }
-    };
-
-    persist()
-      .catch(() => { })
-      .finally(() => {
-        isCreatingThreadRef.current = false;
-      });
-  }, [
-    activeThreadId,
-    appendMessages,
-    createGuestChatId,
-    createThread,
-    extractAttachmentsForMessage,
-    guestChatId,
-    isAuthenticated,
-    setActiveThreadId,
-    setGuestChatId,
-    shouldPersistHistory,
-    threadMessagesState,
-  ]);
-
-  useEffect(() => {
-    if (!shouldPersistHistory) return;
     if (isRunning) return;
     if (lastMessageRole !== "assistant") return;
     if (
@@ -2492,8 +3619,8 @@ const ChatThreadContent = ({
         const absoluteIndex = lastPersistedCountRef.current + index;
         const actions =
           actionItems &&
-            message.role === "assistant" &&
-            absoluteIndex === lastAssistantIndex
+          message.role === "assistant" &&
+          absoluteIndex === lastAssistantIndex
             ? actionItems
             : undefined;
         return {
@@ -2517,21 +3644,8 @@ const ChatThreadContent = ({
 
     isPersistingRef.current = true;
     const persist = async () => {
-      let threadId = activeThreadIdRef.current;
-      if (!threadId) {
-        const firstUser = threadMessagesState.find(
-          (message) => message.role === "user",
-        );
-        const titleSource = firstUser ? extractText(firstUser).trim() : "Chat";
-        const title =
-          titleSource.split("\n")[0].slice(0, 48) || "New repair chat";
-        threadId = await createThread({
-          title,
-          guestChatId: isAuthenticated ? undefined : (guestChatId ?? undefined),
-        });
-        setActiveThreadId(threadId);
-        loadedThreadRef.current = threadId;
-      }
+      const threadId = activeThreadIdRef.current ?? activeThreadId;
+      if (!threadId) return;
 
       await appendMessages({
         threadId: threadId as Id<"chatThreads">,
@@ -2542,7 +3656,7 @@ const ChatThreadContent = ({
     };
 
     persist()
-      .catch(() => { })
+      .catch(() => {})
       .finally(() => {
         isPersistingRef.current = false;
       });
@@ -2551,14 +3665,13 @@ const ChatThreadContent = ({
     guestChatId,
     isAuthenticated,
     shouldPersistHistory,
-    createThread,
     createGuestChatId,
     extractAttachmentsForMessage,
     isRunning,
     lastAssistantStatus,
     lastMessageRole,
     messageActions,
-    setActiveThreadId,
+    activeThreadId,
     setGuestChatId,
     threadMessagesState,
   ]);
@@ -2573,7 +3686,7 @@ const ChatThreadContent = ({
         >
           <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
             {/* PREMIUM GRADIENT BACKGROUND (Only visible when empty and not transitioning) */}
-            {isThreadEmpty && !isThreadTransitioning && (
+            {isThreadEmpty && !showThreadLoading && !isThreadLoadStalled && (
               <div className="animate-in fade-in pointer-events-none absolute inset-0 -z-10 h-full w-full overflow-hidden duration-1000">
                 <PremiumBackground />
               </div>
@@ -2594,10 +3707,10 @@ const ChatThreadContent = ({
                     setActiveThreadId(threadId);
                     loadedThreadRef.current = null;
                     lastPersistedCountRef.current = 0;
-                    api.thread().reset();
+                    assistantApi.thread().reset();
                   }}
                   onNewChat={async () => {
-                    api.thread().reset();
+                    assistantApi.thread().reset();
                     loadedThreadRef.current = null;
                     lastPersistedCountRef.current = 0;
                     setActiveThreadId(null);
@@ -2610,12 +3723,11 @@ const ChatThreadContent = ({
                     deleteThread({ threadId });
                     if (activeThreadId === threadId) {
                       setActiveThreadId(null);
-                      api.thread().reset();
+                      assistantApi.thread().reset();
                     }
                   }}
                 />
                 <SidebarRail />
-
 
                 <SidebarInset
                   className={cn(
@@ -2640,55 +3752,55 @@ const ChatThreadContent = ({
                       >
                         {/* EMPTY STATE HERO + COMPOSER */}
                         <ThreadPrimitive.Empty>
-                          {!isThreadTransitioning &&
-                            !shouldShowThreadLoading && (
-                              <div className="flex h-full w-full flex-col overflow-y-auto">
-                                <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-4 pt-[10vh] pb-20">
-                                  {header || (
-                                    <EmptyStateHero
-                                      onSuggestionClick={handleSuggestionClick}
-                                    />
-                                  )}
+                          {!showThreadLoading && !isThreadLoadStalled && (
+                            <div className="flex h-full w-full flex-col overflow-y-auto">
+                              <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-4 pt-[10vh] pb-20">
+                                {header || (
+                                  <EmptyStateHero
+                                    onSuggestionClick={handleSuggestionClick}
+                                  />
+                                )}
 
-                                  <div className="animate-in slide-in-from-bottom-4 mt-12 w-full duration-700">
-                                    <Composer
-                                      selectedFiles={selectedFiles}
-                                      setSelectedFiles={setSelectedFiles}
-                                      draft={draft}
-                                      setDraft={setDraft}
-                                      selectedLanguage={selectedLanguage}
-                                      setSelectedLanguage={setSelectedLanguage}
-                                      lastUserText={lastUserText}
-                                      speechEnabled={speechEnabled}
-                                      setSpeechEnabled={setSpeechEnabled}
-                                      voiceGender={voiceGender}
-                                      setVoiceGender={setVoiceGender}
-                                      canVoice={entitlements.capabilities.voice}
-                                      canPhotos={
-                                        entitlements.capabilities.photos
-                                      }
-                                    />
-                                  </div>
+                                <div className="animate-in slide-in-from-bottom-4 mt-12 w-full duration-700">
+                                  <Composer
+                                    selectedFiles={selectedFiles}
+                                    setSelectedFiles={setSelectedFiles}
+                                    draft={draft}
+                                    setDraft={setDraft}
+                                    selectedLanguage={selectedLanguage}
+                                    setSelectedLanguage={setSelectedLanguage}
+                                    lastUserText={lastUserText}
+                                    speechEnabled={speechEnabled}
+                                    setSpeechEnabled={setSpeechEnabled}
+                                    voiceGender={voiceGender}
+                                    setVoiceGender={setVoiceGender}
+                                    canVoice={entitlements.capabilities.voice}
+                                    canPhotos={entitlements.capabilities.photos}
+                                  />
                                 </div>
                               </div>
-                            )}
+                            </div>
+                          )}
                         </ThreadPrimitive.Empty>
 
                         <div
                           className={cn(
                             "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-smooth pt-4",
                             isThreadEmpty &&
-                            !isThreadTransitioning &&
-                            !shouldShowThreadLoading &&
-                            "hidden",
+                              !showThreadLoading &&
+                              !isThreadLoadStalled &&
+                              "hidden",
                           )}
                           ref={scrollRef}
                           onScroll={updateIsAtBottom}
                         >
-                          {isThreadTransitioning || shouldShowThreadLoading ? (
+                          {showThreadLoading ? (
                             <ThreadLoadingState />
                           ) : (
                             <ThreadPrimitive.Viewport className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pb-10">
+                              {isThreadLoadStalled ? (
+                                <ThreadLoadFallback />
+                              ) : null}
                               <ThreadPrimitive.Messages
                                 components={{ Message: ChatMessage }}
                               />
@@ -2700,7 +3812,11 @@ const ChatThreadContent = ({
                       </ThreadPrimitive.Root>
 
                       <ComposerContainer
-                        isVisible={!isThreadEmpty || isThreadTransitioning}
+                        isVisible={
+                          !isThreadEmpty ||
+                          showThreadLoading ||
+                          isThreadLoadStalled
+                        }
                       >
                         <Composer
                           selectedFiles={selectedFiles}
@@ -2720,14 +3836,27 @@ const ChatThreadContent = ({
                       </ComposerContainer>
                     </div>
                   </div>
-                  {!isThreadEmpty && <ContextPanel />}
+                  {!isThreadEmpty && (
+                    <ContextPanel
+                      credits={creditsValue}
+                      threadStatus={threadLifecycleStatus}
+                      onToggleThreadStatus={handleToggleThreadStatus}
+                      isTogglingThreadStatus={isUpdatingThreadStatus}
+                      note={repairNote}
+                      onNoteChange={handleRepairNoteChange}
+                      onNoteBlur={handleRepairNoteBlur}
+                      toolsList={toolsList}
+                      onToolsListChange={handleToolsListChange}
+                      onToolsListBlur={handleToolsListBlur}
+                    />
+                  )}
                 </SidebarInset>
               </SidebarProvider>
             ) : (
               <div className="relative flex h-full min-h-0 flex-1 flex-row overflow-hidden">
                 <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-                  <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg)]/95 px-4 py-3">
-                    <div className="flex items-center gap-3">
+                  <div className="hidden items-center justify-between border-b border-[var(--border)] bg-[var(--bg)]/95 px-4 py-3 md:flex">
+                    <Link href="/" className="flex items-center gap-3">
                       <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent)] text-black shadow-[var(--shadow-soft)]">
                         <WrenchIcon className="h-5 w-5 fill-current" />
                       </div>
@@ -2735,15 +3864,15 @@ const ChatThreadContent = ({
                         <span className="font-display text-base font-semibold text-white">
                           Fixly
                         </span>
-                        <span className="text-[10px] uppercase tracking-[0.2em] text-[var(--muted)]">
+                        <span className="text-[10px] tracking-[0.2em] text-[var(--muted)] uppercase">
                           Chat
                         </span>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2">
+                    </Link>
+                    <div className="hidden">
                       <span
                         title="Used for messages & images"
-                        className="inline-flex items-center gap-2 rounded-full border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)] shadow-[var(--shadow-glow)]"
+                        className="inline-flex items-center gap-2 rounded-full border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-3 py-1 text-[11px] font-semibold tracking-[0.2em] text-[var(--accent)] uppercase shadow-[var(--shadow-glow)]"
                       >
                         Credits
                         <span className="text-white">
@@ -2763,13 +3892,12 @@ const ChatThreadContent = ({
                   <ThreadPrimitive.Root
                     className={cn(
                       "relative flex min-h-0 w-full flex-1 flex-col overflow-hidden",
-                      (isThreadEmpty || isThreadTransitioning) &&
-                      "overscroll-none",
+                      (isThreadEmpty || showThreadLoading) && "overscroll-none",
                     )}
                   >
                     {/* EMPTY STATE HERO + COMPOSER (Stand-alone mode) */}
                     <ThreadPrimitive.Empty>
-                      {!isThreadTransitioning && !shouldShowThreadLoading && (
+                      {!showThreadLoading && !isThreadLoadStalled && (
                         <div className="flex h-full w-full flex-col overflow-y-auto">
                           <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-4 pt-[10vh] pb-20">
                             {header || (
@@ -2805,17 +3933,18 @@ const ChatThreadContent = ({
                       className={cn(
                         "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-smooth pt-4",
                         isThreadEmpty &&
-                        !isThreadTransitioning &&
-                        !shouldShowThreadLoading &&
-                        "hidden",
+                          !showThreadLoading &&
+                          !isThreadLoadStalled &&
+                          "hidden",
                       )}
                       ref={scrollRef}
                       onScroll={updateIsAtBottom}
                     >
-                      {isThreadTransitioning || shouldShowThreadLoading ? (
+                      {showThreadLoading ? (
                         <ThreadLoadingState />
                       ) : (
                         <ThreadPrimitive.Viewport className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pb-10">
+                          {isThreadLoadStalled ? <ThreadLoadFallback /> : null}
                           <ThreadPrimitive.Messages
                             components={{ Message: ChatMessage }}
                           />
@@ -2828,7 +3957,9 @@ const ChatThreadContent = ({
 
                   {/* STICKY COMPOSER (Stand-alone mode, outside Root) */}
                   <ComposerContainer
-                    isVisible={!isThreadEmpty || isThreadTransitioning}
+                    isVisible={
+                      !isThreadEmpty || showThreadLoading || isThreadLoadStalled
+                    }
                   >
                     <Composer
                       selectedFiles={selectedFiles}
@@ -2848,27 +3979,85 @@ const ChatThreadContent = ({
                   </ComposerContainer>
                 </div>
 
-                <ContextPanel />
-
+                <ContextPanel
+                  credits={creditsValue}
+                  threadStatus={threadLifecycleStatus}
+                  onToggleThreadStatus={handleToggleThreadStatus}
+                  isTogglingThreadStatus={isUpdatingThreadStatus}
+                  note={repairNote}
+                  onNoteChange={handleRepairNoteChange}
+                  onNoteBlur={handleRepairNoteBlur}
+                  toolsList={toolsList}
+                  onToolsListChange={handleToolsListChange}
+                  onToolsListBlur={handleToolsListBlur}
+                />
+              </div>
+            )}
+            {!isThreadEmpty && (
+              <>
                 {isContextOpen && (
-                  <div className="fixed inset-0 z-50 bg-black/60 xl:hidden">
-                    <div className="absolute bottom-0 left-0 right-0 rounded-t-3xl border-t border-[var(--border)] bg-[var(--bg-elev)] p-4">
-                      <div className="mb-4 flex items-center justify-between">
-                        <span className="text-sm font-semibold text-white">
-                          Repair Brief
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setIsContextOpen(false)}
-                          className="rounded-full border border-[var(--border)] px-3 py-1 text-xs text-[var(--text-dim)]"
-                        >
-                          Close
-                        </button>
-                      </div>
-                      <ContextPanel variant="mobile" />
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close repair brief"
+                    onClick={() => setIsContextOpen(false)}
+                    className="fixed inset-0 z-[53] bg-black/45 backdrop-blur-[1px] md:hidden"
+                  />
                 )}
+                <button
+                  type="button"
+                  aria-label={
+                    isContextOpen ? "Hide repair brief" : "Show repair brief"
+                  }
+                  onClick={() => setIsContextOpen((prev) => !prev)}
+                  className={cn(
+                    "fixed right-2 z-[55] inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-elev)]/95 px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] text-white uppercase shadow-[0_10px_30px_rgba(0,0,0,0.45)] backdrop-blur-xl transition-all md:hidden",
+                    isContextOpen
+                      ? "top-[76px] border-[var(--accent)]/40 text-[var(--accent)]"
+                      : "top-1/2 -translate-y-1/2 hover:border-[var(--accent)]/40 hover:text-[var(--accent)]",
+                  )}
+                >
+                  Brief
+                  {isContextOpen ? (
+                    <ChevronRightIcon className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronLeftIcon className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <aside
+                  className={cn(
+                    "fixed top-[68px] right-0 bottom-0 z-[54] w-[min(90vw,360px)] transform transition-transform duration-300 ease-out md:hidden",
+                    isContextOpen ? "translate-x-0" : "translate-x-full",
+                  )}
+                  aria-hidden={!isContextOpen}
+                >
+                  <ContextPanel
+                    variant="mobile"
+                    className="h-full rounded-none border-y-0 border-r-0 border-l border-[var(--border)] bg-[var(--bg-elev)]/95 shadow-[-28px_0_60px_rgba(0,0,0,0.5)] backdrop-blur-xl"
+                    credits={creditsValue}
+                    threadStatus={threadLifecycleStatus}
+                    onToggleThreadStatus={handleToggleThreadStatus}
+                    isTogglingThreadStatus={isUpdatingThreadStatus}
+                    note={repairNote}
+                    onNoteChange={handleRepairNoteChange}
+                    onNoteBlur={handleRepairNoteBlur}
+                    toolsList={toolsList}
+                    onToolsListChange={handleToolsListChange}
+                    onToolsListBlur={handleToolsListBlur}
+                  />
+                </aside>
+              </>
+            )}
+            {isBootstrappingDiagnosis && (
+              <div className="pointer-events-none absolute top-3 left-1/2 z-[56] -translate-x-1/2">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent)]/35 bg-[var(--bg-elev)]/90 px-3 py-1.5 shadow-[0_12px_30px_rgba(0,0,0,0.4)] backdrop-blur-xl">
+                  <span className="relative inline-flex h-2.5 w-2.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--accent)]/70" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[var(--accent)]" />
+                  </span>
+                  <span className="text-[10px] font-semibold tracking-[0.12em] text-white uppercase">
+                    Starting diagnosis...
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -3221,7 +4410,7 @@ const ChatShell = ({
     <div
       className={
         hasMessages && !inlineThread
-          ? "fixed inset-0 z-50 flex h-screen flex-col bg-[var(--bg)] px-6 py-6"
+          ? "fixed inset-0 z-50 flex h-screen flex-col bg-[var(--bg)] px-6 pt-24 pb-6 md:pt-6"
           : "relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden"
       }
     >

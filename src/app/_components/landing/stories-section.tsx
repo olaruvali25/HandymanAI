@@ -54,7 +54,7 @@ export function StoriesSection() {
                 <step.icon className="h-6 w-6" />
               </div>
               <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--muted)]">
+                <p className="text-xs font-semibold tracking-[0.25em] text-[var(--muted)] uppercase">
                   Step {index + 1}
                 </p>
                 <h3 className="text-lg font-semibold text-white">
@@ -64,36 +64,6 @@ export function StoriesSection() {
               </div>
             </motion.div>
           ))}
-        </div>
-
-        <div className="glass-panel-premium rounded-3xl p-6">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[var(--muted)]">
-                Mini preview
-              </p>
-              <h3 className="mt-2 text-lg font-semibold text-white">
-                Diagnosis + parts list
-              </h3>
-              <p className="mt-2 text-sm text-[var(--text-dim)]">
-                Fixly organizes what you need before you start.
-              </p>
-            </div>
-            <div className="grid gap-2 text-sm text-[var(--text-dim)]">
-              {[
-                "Likely cause: worn flapper",
-                "Tools: adjustable wrench",
-                "Parts: flapper + chain",
-              ].map((item) => (
-                <div
-                  key={item}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-2"
-                >
-                  {item}
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
     </section>

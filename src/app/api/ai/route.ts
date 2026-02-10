@@ -369,7 +369,7 @@ const buildOutOfCreditsPayload = ({
   if (!plan || plan === "none") {
     return {
       assistantMessage:
-        "Were almost there. Grab some credits and lets finish this.",
+        "We're almost there. Grab some credits and let's finish this.",
       actions: [
         { type: "link", label: "Go to pricing", href: "/pricing" },
       ] satisfies ActionItem[],

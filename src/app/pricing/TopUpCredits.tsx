@@ -20,12 +20,12 @@ export default function TopUpCredits() {
   const canCheckout = true;
 
   return (
-    <div className="group relative flex h-full flex-col rounded-[2.5rem] border border-white/5 bg-white/[0.02] p-8 shadow-2xl backdrop-blur-sm transition-all duration-300 hover:-translate-y-1 hover:border-white/10 hover:bg-white/[0.05] hover:shadow-black/50">
+    <div className="group relative mx-auto flex w-full max-w-[340px] flex-col rounded-3xl border border-white/5 bg-white/[0.02] p-5 shadow-2xl backdrop-blur-sm transition-all duration-300 hover:-translate-y-1 hover:border-white/10 hover:bg-white/[0.05] hover:shadow-black/50 lg:mx-0">
       <div className="text-lg font-semibold text-white/90">Top-up credits</div>
       <div className="mt-1 text-[10px] font-bold tracking-[0.2em] text-[var(--muted)] uppercase">
         One-time purchase
       </div>
-      <div className="mt-8 flex items-baseline gap-2">
+      <div className="mt-6 flex items-baseline gap-2">
         <div className="text-4xl font-semibold tracking-tight text-white">
           $5
         </div>
@@ -34,11 +34,11 @@ export default function TopUpCredits() {
         </div>
       </div>
 
-      <div className="mt-10">
+      <div className="mt-6">
         <label className="text-[10px] font-bold tracking-[0.2em] text-[var(--muted)] uppercase">
           Choose credits
         </label>
-        <div className="relative mt-4">
+        <div className="relative mt-3">
           <select
             value={credits}
             onChange={(event) => setCredits(Number(event.target.value))}
@@ -75,7 +75,7 @@ export default function TopUpCredits() {
         <span className="font-semibold text-white">${price.toFixed(0)}</span>
       </div>
 
-      <div className="mt-auto pt-10">
+      <div className="mt-auto pt-6">
         <button
           type="button"
           onClick={async () => {

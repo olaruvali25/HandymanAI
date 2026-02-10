@@ -10,48 +10,42 @@ const problems = [
     desc: "Drips, low pressure, or a worn cartridge.",
     time: "10-20 min",
     difficulty: "Easy",
-    image:
-      "https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=1200&q=80",
+    image: "/problem-cards/leaky-faucet.jpg",
   },
   {
     title: "Door squeaks",
     desc: "Hinges, alignment, and quick fixes.",
     time: "5-15 min",
     difficulty: "Easy",
-    image:
-      "https://images.unsplash.com/photo-1523413651479-597eb2da0ad6?auto=format&fit=crop&w=1200&q=80",
+    image: "/problem-cards/door-squeaks.jpg",
   },
   {
     title: "Wall cracks",
     desc: "Drywall repair, spackle, and texture.",
     time: "30-45 min",
     difficulty: "Medium",
-    image:
-      "https://images.unsplash.com/photo-1489515217757-5fd1be406fef?auto=format&fit=crop&w=1200&q=80",
+    image: "/problem-cards/wall-cracks.jpg",
   },
   {
     title: "Toilet running",
     desc: "Flapper, fill valve, or chain issues.",
     time: "15-25 min",
     difficulty: "Easy",
-    image:
-      "https://images.unsplash.com/photo-1580915411954-282cb1ee0a3a?auto=format&fit=crop&w=1200&q=80",
+    image: "/problem-cards/toilet-running.jpg",
   },
   {
     title: "Dishwasher won’t drain",
     desc: "Filter clean, hose check, and reset.",
     time: "20-35 min",
     difficulty: "Medium",
-    image:
-      "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1200&q=80",
+    image: "/problem-cards/dishwasher-wont-drain.jpg",
   },
   {
     title: "Power outlet issue",
     desc: "Breaker reset and safe checks.",
     time: "10-20 min",
     difficulty: "Medium",
-    image:
-      "https://images.unsplash.com/photo-1503387762-592deb58ef4e?auto=format&fit=crop&w=1200&q=80",
+    image: "/problem-cards/power-outlet-issue.jpg",
   },
 ];
 
@@ -60,7 +54,7 @@ export function FeaturesSection() {
 
   return (
     <section className="relative w-full overflow-hidden bg-[var(--bg-elev)] py-20 md:py-28">
-      <div className="absolute inset-0 section-sheen opacity-40" />
+      <div className="section-sheen absolute inset-0 opacity-40" />
       <div className="relative z-10 mx-auto flex max-w-6xl flex-col gap-10 px-4 md:px-6">
         <div className="max-w-2xl">
           <h2 className="font-display text-3xl font-semibold tracking-tight text-white sm:text-4xl">
@@ -93,7 +87,7 @@ export function FeaturesSection() {
                   className="h-full w-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[rgba(12,16,20,0.9)] to-transparent" />
-                <div className="absolute left-4 top-4 flex gap-2 text-[11px]">
+                <div className="absolute top-4 left-4 flex gap-2 text-[11px]">
                   <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/40 px-2 py-1 text-white">
                     <Clock3 className="h-3 w-3" />
                     {problem.time}
@@ -113,7 +107,7 @@ export function FeaturesSection() {
                     {problem.desc}
                   </p>
                 </div>
-                <div className="mt-auto inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
+                <div className="mt-auto inline-flex items-center gap-2 text-xs font-semibold tracking-[0.2em] text-[var(--accent)] uppercase">
                   Open guided flow
                   <ArrowRight className="h-3 w-3" />
                 </div>

@@ -3,6 +3,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 
 import type { Id } from "./_generated/dataModel";
 import {
+  internalMutation,
   mutation,
   query,
   type MutationCtx,
@@ -16,6 +17,35 @@ import {
 import { insertLedgerEntry } from "./creditLedger";
 
 type ConvexCtx = QueryCtx | MutationCtx;
+type ThreadStatus = "ongoing" | "finished";
+const INACTIVE_REPAIR_FINISH_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_THREAD_HISTORY_MESSAGES = 250;
+
+const getThreadLastInteractionAt = (thread: {
+  lastInteractionAt?: number;
+  updatedAt: number;
+}) => {
+  return typeof thread.lastInteractionAt === "number"
+    ? thread.lastInteractionAt
+    : thread.updatedAt;
+};
+
+const getEffectiveThreadStatus = (
+  thread: {
+    status?: ThreadStatus;
+    lastInteractionAt?: number;
+    updatedAt: number;
+  },
+  now: number,
+): ThreadStatus => {
+  if (thread.status === "finished") {
+    return "finished";
+  }
+  const lastInteractionAt = getThreadLastInteractionAt(thread);
+  return now - lastInteractionAt >= INACTIVE_REPAIR_FINISH_MS
+    ? "finished"
+    : "ongoing";
+};
 
 const hydrateAttachments = async (
   ctx: QueryCtx,
@@ -33,7 +63,13 @@ const hydrateAttachments = async (
       if (attachment.url || attachment.dataUrl || !attachment.storageId) {
         return attachment;
       }
-      const url = await ctx.storage.getUrl(attachment.storageId);
+      let url: string | null = null;
+      try {
+        const resolved = await ctx.storage.getUrl(attachment.storageId);
+        url = typeof resolved === "string" ? resolved : null;
+      } catch {
+        url = null;
+      }
       return {
         ...attachment,
         url: url ?? undefined,
@@ -50,10 +86,44 @@ const requireAuthenticatedUser = async (ctx: ConvexCtx) => {
   return { userId };
 };
 
+const getConversationFallbackMessages = async ({
+  ctx,
+  conversationId,
+  userId,
+}: {
+  ctx: QueryCtx;
+  conversationId: string;
+  userId: Id<"users"> | null;
+}) => {
+  const conversationMessages = await ctx.db
+    .query("conversations")
+    .withIndex("by_conversation_createdAt", (q) =>
+      q.eq("conversationId", conversationId),
+    )
+    .order("desc")
+    .take(MAX_THREAD_HISTORY_MESSAGES);
+
+  const filtered = userId
+    ? conversationMessages.filter(
+        (message) => message.userId === userId || !message.userId,
+      )
+    : conversationMessages.filter((message) => !message.userId);
+
+  return filtered.reverse().map((message) => ({
+    id: `legacy:${message._id}` as const,
+    role: message.role,
+    contentText: message.content,
+    createdAt: message.createdAt,
+    actions: undefined,
+    attachments: [],
+  }));
+};
+
 export const listThreadsForUser = query({
   args: {},
   handler: async (ctx) => {
     const { userId } = await requireAuthenticatedUser(ctx);
+    const now = Date.now();
     const threads = await ctx.db
       .query("chatThreads")
       .withIndex("by_user_updatedAt", (q) => q.eq("userId", userId))
@@ -65,6 +135,7 @@ export const listThreadsForUser = query({
       title: thread.title,
       updatedAt: thread.updatedAt,
       lastPreview: thread.lastPreview,
+      status: getEffectiveThreadStatus(thread, now),
     }));
   },
 });
@@ -72,6 +143,7 @@ export const listThreadsForUser = query({
 export const listThreadsForActor = query({
   args: { anonymousId: v.optional(v.string()) },
   handler: async (ctx, args) => {
+    const now = Date.now();
     const userId = await getAuthUserId(ctx);
     if (userId) {
       const threads = await ctx.db
@@ -84,6 +156,7 @@ export const listThreadsForActor = query({
         title: thread.title,
         updatedAt: thread.updatedAt,
         lastPreview: thread.lastPreview,
+        status: getEffectiveThreadStatus(thread, now),
       }));
     }
     if (!args.anonymousId) {
@@ -99,6 +172,7 @@ export const listThreadsForActor = query({
       title: thread.title,
       updatedAt: thread.updatedAt,
       lastPreview: thread.lastPreview,
+      status: getEffectiveThreadStatus(thread, now),
     }));
   },
 });
@@ -114,11 +188,20 @@ export const getThreadMessages = query({
     const messages = await ctx.db
       .query("chatMessages")
       .withIndex("by_thread_createdAt", (q) => q.eq("threadId", args.threadId))
-      .order("asc")
-      .collect();
+      .order("desc")
+      .take(MAX_THREAD_HISTORY_MESSAGES);
+
+    const orderedMessages = messages.reverse();
+    if (orderedMessages.length === 0) {
+      return getConversationFallbackMessages({
+        ctx,
+        conversationId: String(args.threadId),
+        userId,
+      });
+    }
 
     return Promise.all(
-      messages.map(async (message) => ({
+      orderedMessages.map(async (message) => ({
         id: message._id,
         role: message.role,
         contentText: message.contentText,
@@ -153,7 +236,7 @@ export const getThreadMessagesForActor = query({
     const userId = await getAuthUserId(ctx);
     const thread = await ctx.db.get(args.threadId);
     if (!thread) {
-      throw new Error("Not found");
+      return [];
     }
     const hasUserAccess = userId && thread.userId === userId;
     const hasGuestAccess =
@@ -161,16 +244,25 @@ export const getThreadMessagesForActor = query({
       (thread.anonymousId === args.anonymousId ||
         thread.guestChatId === args.anonymousId);
     if (!hasUserAccess && !hasGuestAccess) {
-      throw new Error("Not found");
+      return [];
     }
     const messages = await ctx.db
       .query("chatMessages")
       .withIndex("by_thread_createdAt", (q) => q.eq("threadId", args.threadId))
-      .order("asc")
-      .collect();
+      .order("desc")
+      .take(MAX_THREAD_HISTORY_MESSAGES);
+
+    const orderedMessages = messages.reverse();
+    if (orderedMessages.length === 0) {
+      return getConversationFallbackMessages({
+        ctx,
+        conversationId: String(args.threadId),
+        userId: userId ?? null,
+      });
+    }
 
     return Promise.all(
-      messages.map(async (message) => ({
+      orderedMessages.map(async (message) => ({
         id: message._id,
         role: message.role,
         contentText: message.contentText,
@@ -202,6 +294,7 @@ export const getThreadMessagesForActor = query({
 export const getThreadSummaryForActor = query({
   args: { threadId: v.id("chatThreads"), anonymousId: v.optional(v.string()) },
   handler: async (ctx, args) => {
+    const now = Date.now();
     const userId = await getAuthUserId(ctx);
     const thread = await ctx.db.get(args.threadId);
     if (!thread) {
@@ -220,6 +313,7 @@ export const getThreadSummaryForActor = query({
       title: thread.title,
       updatedAt: thread.updatedAt,
       lastPreview: thread.lastPreview,
+      status: getEffectiveThreadStatus(thread, now),
     };
   },
 });
@@ -245,7 +339,10 @@ export const createThread = mutation({
       title,
       createdAt: now,
       updatedAt: now,
+      lastInteractionAt: now,
       lastPreview: "",
+      repairNote: "",
+      status: "ongoing",
     });
 
     return threadId;
@@ -283,6 +380,7 @@ export const appendMessages = mutation({
 
     const now = Date.now();
     let lastPreview = thread.lastPreview;
+    let hasUserMessage = false;
     for (const message of args.messages) {
       await ctx.db.insert("chatMessages", {
         threadId: args.threadId,
@@ -296,6 +394,7 @@ export const appendMessages = mutation({
         createdAt: message.createdAt ?? now,
       });
       if (message.role === "user") {
+        hasUserMessage = true;
         lastPreview = message.contentText.slice(0, 80);
       }
     }
@@ -303,6 +402,11 @@ export const appendMessages = mutation({
     await ctx.db.patch(args.threadId, {
       updatedAt: now,
       lastPreview,
+      lastInteractionAt: hasUserMessage
+        ? now
+        : getThreadLastInteractionAt(thread),
+      status: hasUserMessage ? "ongoing" : thread.status,
+      resolvedAt: hasUserMessage ? undefined : thread.resolvedAt,
     });
   },
 });
@@ -446,7 +550,7 @@ export const deleteThread = mutation({
 });
 
 const assertThreadAccess = async (
-  ctx: MutationCtx,
+  ctx: ConvexCtx,
   threadId: Id<"chatThreads">,
   anonymousId?: string,
 ) => {
@@ -494,6 +598,9 @@ export const appendUserMessage = mutation({
     await ctx.db.patch(thread._id, {
       updatedAt: now,
       lastPreview: args.contentText.slice(0, 80),
+      lastInteractionAt: now,
+      status: "ongoing",
+      resolvedAt: undefined,
     });
   },
 });
@@ -526,6 +633,111 @@ export const appendAssistantMessage = mutation({
     });
     await ctx.db.patch(thread._id, {
       updatedAt: now,
+      status: thread.status ?? "ongoing",
     });
+  },
+});
+
+export const getThreadNoteForActor = query({
+  args: {
+    threadId: v.id("chatThreads"),
+    anonymousId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { thread } = await assertThreadAccess(
+      ctx,
+      args.threadId,
+      args.anonymousId,
+    );
+    return thread.repairNote ?? "";
+  },
+});
+
+export const setThreadNoteForActor = mutation({
+  args: {
+    threadId: v.id("chatThreads"),
+    anonymousId: v.optional(v.string()),
+    note: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const { thread } = await assertThreadAccess(
+      ctx,
+      args.threadId,
+      args.anonymousId,
+    );
+    await ctx.db.patch(thread._id, {
+      repairNote: args.note.slice(0, 20000),
+    });
+    return null;
+  },
+});
+
+export const setThreadStatusForActor = mutation({
+  args: {
+    threadId: v.id("chatThreads"),
+    anonymousId: v.optional(v.string()),
+    status: v.union(v.literal("ongoing"), v.literal("finished")),
+  },
+  handler: async (ctx, args) => {
+    const { thread } = await assertThreadAccess(
+      ctx,
+      args.threadId,
+      args.anonymousId,
+    );
+    const now = Date.now();
+    await ctx.db.patch(thread._id, {
+      status: args.status,
+      lastInteractionAt:
+        args.status === "ongoing" ? now : getThreadLastInteractionAt(thread),
+      resolvedAt: args.status === "finished" ? now : undefined,
+    });
+    return null;
+  },
+});
+
+export const autoFinishInactiveThreads = internalMutation({
+  args: {
+    inactivityMs: v.optional(v.number()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const inactivityMs =
+      typeof args.inactivityMs === "number" && args.inactivityMs > 0
+        ? args.inactivityMs
+        : INACTIVE_REPAIR_FINISH_MS;
+    const cutoff = now - inactivityMs;
+    const limit =
+      typeof args.limit === "number" && args.limit > 0
+        ? Math.min(args.limit, 500)
+        : 500;
+
+    const threads = await ctx.db.query("chatThreads").collect();
+    let updated = 0;
+    for (const thread of threads) {
+      if (updated >= limit) break;
+      const lastInteractionAt = getThreadLastInteractionAt(thread);
+      const effectiveStatus = getEffectiveThreadStatus(thread, now);
+
+      if (effectiveStatus === "finished" && thread.status !== "finished") {
+        await ctx.db.patch(thread._id, {
+          status: "finished",
+          resolvedAt: thread.resolvedAt ?? now,
+          lastInteractionAt,
+        });
+        updated += 1;
+        continue;
+      }
+
+      if (thread.status === "ongoing" && lastInteractionAt <= cutoff) {
+        await ctx.db.patch(thread._id, {
+          status: "finished",
+          resolvedAt: now,
+          lastInteractionAt,
+        });
+        updated += 1;
+      }
+    }
+    return { updated };
   },
 });

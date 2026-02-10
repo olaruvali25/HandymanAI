@@ -1,16 +1,25 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ArrowRight, ShieldCheck, Sparkles, Wrench, CheckCircle2 } from "lucide-react";
-import { useState } from "react";
+import { ArrowRight, Camera, ImagePlus, Mic } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-const heroBeforeAfter = {
-  before:
-    "https://images.unsplash.com/photo-1507652955-f3dcef5a3be5?auto=format&fit=crop&w=1200&q=80",
-  after:
-    "https://images.unsplash.com/photo-1580915411954-282cb1ee0a3a?auto=format&fit=crop&w=1200&q=80",
+type SpeechRecognitionResultLike = { transcript?: string };
+type SpeechRecognitionEventLike = {
+  results: ArrayLike<ArrayLike<SpeechRecognitionResultLike>>;
 };
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 const quickChips = [
   "Leaky faucet",
@@ -20,15 +29,61 @@ const quickChips = [
   "Dishwasher won't drain",
 ];
 
+const fileToDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve((reader.result as string) ?? "");
+    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.readAsDataURL(file);
+  });
+
 export function HeroSection() {
   const router = useRouter();
   const [inputValue, setInputValue] = useState("");
   const [selectedChip, setSelectedChip] = useState<string | null>(null);
+  const [selectedPhotoFile, setSelectedPhotoFile] = useState<File | null>(null);
+  const [isListening, setIsListening] = useState(false);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
-  const handleStartChat = () => {
+  const handleStartChat = async () => {
     const query = inputValue.trim();
-    if (!query) return;
-    const target = `/chat?q=${encodeURIComponent(query)}`;
+    if (!query && !selectedPhotoFile) return;
+    const params = new URLSearchParams();
+    params.set("nonce", Date.now().toString(36));
+    if (query) {
+      params.set("q", query);
+    }
+    if (selectedPhotoFile && typeof window !== "undefined") {
+      try {
+        const dataUrl = await fileToDataUrl(selectedPhotoFile);
+        if (dataUrl) {
+          const launchToken =
+            typeof crypto !== "undefined" && "randomUUID" in crypto
+              ? crypto.randomUUID()
+              : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+          window.sessionStorage.setItem(
+            `fixly.pending-chat.${launchToken}`,
+            JSON.stringify({
+              text: query,
+              attachments: [
+                {
+                  type: selectedPhotoFile.type || "image/jpeg",
+                  name: selectedPhotoFile.name || "photo.jpg",
+                  size: selectedPhotoFile.size || 0,
+                  dataUrl,
+                },
+              ],
+            }),
+          );
+          params.set("launch", launchToken);
+        }
+      } catch {
+        // If file serialization fails, continue with text-only launch.
+      }
+    }
+    const target = params.toString() ? `/chat?${params.toString()}` : "/chat";
     router.push(target);
   };
 
@@ -38,8 +93,62 @@ export function HeroSection() {
     }
   };
 
+  const handlePhotoChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setSelectedPhotoFile(file);
+    event.target.value = "";
+  };
+
+  const handleMicToggle = () => {
+    if (typeof window === "undefined") return;
+
+    const speechWindow = window as Window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognitionCtor =
+      speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!SpeechRecognitionCtor) return;
+
+    const recognition = new SpeechRecognitionCtor();
+    recognition.lang = "en-US";
+    recognition.interimResults = false;
+    recognition.continuous = false;
+
+    recognition.onresult = (event: SpeechRecognitionEventLike) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+      if (!transcript) return;
+      setInputValue(transcript);
+      setSelectedChip(null);
+    };
+    recognition.onerror = () => {
+      setIsListening(false);
+    };
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognitionRef.current = recognition;
+    setIsListening(true);
+    recognition.start();
+  };
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
   return (
-    <section className="relative overflow-hidden px-4 pb-16 pt-20 md:px-6 md:pt-24">
+    <section className="relative overflow-hidden px-4 pt-20 pb-16 md:px-6 md:pt-24">
       <div className="absolute inset-0 -z-10">
         <div
           className="absolute inset-0 bg-cover bg-center"
@@ -49,21 +158,18 @@ export function HeroSection() {
           }}
         />
         <div className="absolute inset-0 bg-gradient-to-b from-[rgba(12,16,20,0.55)] via-[rgba(12,16,20,0.85)] to-[var(--bg)]" />
-        <div className="absolute inset-0 section-sheen opacity-70" />
+        <div className="section-sheen absolute inset-0 opacity-70" />
         <div className="tool-grid absolute inset-0 opacity-20" />
       </div>
 
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-12 lg:grid lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
-        <div className="flex flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-12">
+        <div className="flex w-full max-w-4xl flex-col gap-6 lg:max-w-5xl">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6 }}
-            className="inline-flex w-fit items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-dim)]"
-          >
-            <Sparkles className="h-3 w-3 text-[var(--accent)]" />
-            Premium Home Repair Assistant
-          </motion.div>
+            className="inline-flex w-fit items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1 text-xs font-semibold tracking-[0.18em] text-[var(--text-dim)] uppercase"
+          ></motion.div>
 
           <motion.h1
             initial={{ opacity: 0, y: 16 }}
@@ -72,29 +178,59 @@ export function HeroSection() {
             className="font-display text-4xl font-semibold tracking-tight text-white sm:text-5xl lg:text-6xl"
           >
             Premium repair guidance,
-            <span className="text-gradient-accent"> built for real homes.</span>
+            <span className="text-gradient-accent"> built for everyone.</span>
           </motion.h1>
 
           <motion.p
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, delay: 0.1 }}
-            className="max-w-xl text-base leading-relaxed text-[var(--text-dim)] sm:text-lg"
+            className="max-w-2xl text-base leading-relaxed text-[var(--text-dim)] sm:text-lg"
           >
-            Fixly diagnoses home issues and turns them into a clear, step-by-step
-            plan with tools, parts, and safety checks.
+            Fixly diagnoses home issues and turns them into a clear,
+            step-by-step plan with tools, parts, and safety checks.
           </motion.p>
 
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, delay: 0.15 }}
-            className="glass-panel-premium flex flex-col gap-3 rounded-2xl p-3"
+            className="glass-panel-premium flex w-full flex-col gap-3 rounded-2xl p-4"
           >
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface)] text-[var(--accent)]">
-                <Wrench className="h-5 w-5" />
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--accent)] transition hover:border-[var(--accent)]/50"
+                  aria-label="Attach a photo"
+                >
+                  <ImagePlus className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--accent)] transition hover:border-[var(--accent)]/50"
+                  aria-label="Take a photo"
+                >
+                  <Camera className="h-5 w-5" />
+                </button>
               </div>
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handlePhotoChange}
+              />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={handlePhotoChange}
+              />
               <input
                 type="text"
                 placeholder="Describe your problem (e.g., toilet keeps running)"
@@ -104,6 +240,26 @@ export function HeroSection() {
                 onKeyDown={handleKeyDown}
               />
               <button
+                type="button"
+                onClick={handleMicToggle}
+                className={`relative flex h-11 w-11 items-center justify-center rounded-xl border transition ${
+                  isListening
+                    ? "border-rose-400/60 bg-rose-500/15 text-rose-300 shadow-[0_0_0_3px_rgba(244,63,94,0.18)]"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-dim)] hover:border-[var(--accent)]/50 hover:text-white"
+                }`}
+                aria-label={isListening ? "Stop microphone" : "Use microphone"}
+              >
+                <Mic
+                  className={`h-5 w-5 ${isListening ? "animate-pulse" : ""}`}
+                />
+                {isListening ? (
+                  <span className="absolute -top-0.5 -right-0.5 flex h-3 w-3">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400/80" />
+                    <span className="relative inline-flex h-3 w-3 rounded-full bg-rose-500" />
+                  </span>
+                ) : null}
+              </button>
+              <button
                 onClick={handleStartChat}
                 className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent)] text-black transition hover:bg-[var(--accent-soft)]"
                 aria-label="Start Fixly"
@@ -111,6 +267,12 @@ export function HeroSection() {
                 <ArrowRight className="h-5 w-5" />
               </button>
             </div>
+            {selectedPhotoFile ? (
+              <div className="text-[11px] text-[var(--muted)]">
+                Photo selected:{" "}
+                <span className="text-white">{selectedPhotoFile.name}</span>
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2 text-xs text-[var(--muted)]">
               {quickChips.map((item) => {
                 const isActive = selectedChip === item;
@@ -133,10 +295,7 @@ export function HeroSection() {
                 );
               })}
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
-              <ShieldCheck className="h-3 w-3 text-[var(--accent)]" />
-              Preview only. Opens the full Fixly workspace.
-            </div>
+            <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]"></div>
           </motion.div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -147,107 +306,15 @@ export function HeroSection() {
               Start fixing
               <ArrowRight className="h-4 w-4" />
             </button>
-            <span className="text-xs text-[var(--muted)]">
-              Built for homeowners and renters.
-            </span>
+            <span className="text-xs text-[var(--muted)]"></span>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--text-dim)]">
-            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1">
-              Built for real homes
-            </span>
-            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1">
-              Photo-ready diagnostics
-            </span>
-            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1">
-              Step-by-step plans
-            </span>
+            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1"></span>
+            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1"></span>
+            <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-1"></span>
           </div>
         </div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, delay: 0.2 }}
-          className="glass-panel-premium w-full flex flex-col gap-5 rounded-3xl p-5"
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[var(--muted)]">
-                Fixly diagnosis
-              </p>
-              <h3 className="mt-2 text-lg font-semibold text-white">
-                Running toilet
-              </h3>
-              <p className="text-sm text-[var(--text-dim)]">
-                Likely cause: worn flapper valve.
-              </p>
-            </div>
-            <span className="rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1 text-xs font-semibold text-[var(--accent)]">
-              Active
-            </span>
-          </div>
-
-          <div className="grid gap-3 text-sm text-[var(--text-dim)]">
-            {[
-              "Parts: flapper + chain",
-              "Tools: adjustable wrench",
-              "Safety: turn off supply first",
-            ].map((item) => (
-              <div
-                key={item}
-                className="flex items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/70 px-3 py-2"
-              >
-                <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" />
-                <span>{item}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="relative overflow-hidden rounded-2xl">
-              <img
-                src={heroBeforeAfter.before}
-                alt="Before repair"
-                className="h-28 w-full object-cover"
-              />
-              <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] uppercase tracking-[0.2em] text-white">
-                Before
-              </span>
-            </div>
-            <div className="relative overflow-hidden rounded-2xl">
-              <img
-                src={heroBeforeAfter.after}
-                alt="After repair"
-                className="h-28 w-full object-cover"
-              />
-              <span className="absolute left-2 top-2 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] uppercase tracking-[0.2em] text-black">
-                After
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/70 p-4 text-sm text-[var(--text-dim)]">
-            <div className="flex items-center justify-between">
-              <span className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">
-                Steps preview
-              </span>
-              <span className="text-xs text-[var(--accent)]">12 steps total</span>
-            </div>
-            <div className="mt-3 grid gap-2">
-              {["Check water level", "Inspect flapper", "Replace and test"].map(
-                (step) => (
-                  <div
-                    key={step}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 px-3 py-2"
-                  >
-                    {step}
-                  </div>
-                ),
-              )}
-            </div>
-          </div>
-        </motion.div>
       </div>
     </section>
   );

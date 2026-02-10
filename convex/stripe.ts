@@ -115,7 +115,8 @@ export const createTopupCheckoutSession = action({
         },
       ],
       mode: "payment",
-      success_url: `${hostUrl}/pricing?success=true`,
+      client_reference_id: user._id,
+      success_url: `${hostUrl}/pricing?success=true&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${hostUrl}/pricing?canceled=true`,
       metadata: {
         userId: user._id,
@@ -125,6 +126,56 @@ export const createTopupCheckoutSession = action({
     });
 
     return session.url;
+  },
+});
+
+export const confirmTopupCheckoutSession = action({
+  args: { sessionId: v.string() },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ applied: boolean; reason?: string }> => {
+    const userIdentity = await ctx.auth.getUserIdentity();
+    if (!userIdentity) {
+      throw new Error("User must be logged in");
+    }
+    const user = (await ctx.runQuery(api.users.me, {})) as Doc<"users"> | null;
+    if (!user) {
+      throw new Error("User profile not found");
+    }
+
+    const stripe = stripeClient();
+    const session = await stripe.checkout.sessions.retrieve(args.sessionId);
+    if (session.mode !== "payment") {
+      return { applied: false, reason: "invalid_mode" };
+    }
+    if (session.status !== "complete" && session.payment_status !== "paid") {
+      return { applied: false, reason: "not_paid" };
+    }
+
+    const metadataUserId = session.metadata?.userId ?? null;
+    if (metadataUserId && metadataUserId !== user._id) {
+      throw new Error("Checkout session does not belong to this user");
+    }
+
+    const credits = Number(session.metadata?.credits ?? 0);
+    if (!Number.isFinite(credits) || credits <= 0) {
+      return { applied: false, reason: "missing_credits_metadata" };
+    }
+
+    const result = (await ctx.runMutation(
+      internal.credits.applyTopupFromStripe,
+      {
+        userId: user._id,
+        amount: credits,
+        // Use checkout session id for idempotency across webhook + manual confirmation.
+        stripeEventId: `topup_session:${session.id}`,
+      },
+    )) as { applied: boolean };
+
+    return result.applied
+      ? { applied: true }
+      : { applied: false, reason: "already_applied" };
   },
 });
 
@@ -249,7 +300,8 @@ export const handleWebhook = internalAction({
           await ctx.runMutation(internal.credits.applyTopupFromStripe, {
             userId,
             amount: credits,
-            stripeEventId: event.id,
+            // Use checkout session id for idempotency across webhook + manual confirmation.
+            stripeEventId: `topup_session:${session.id}`,
           });
         }
       }

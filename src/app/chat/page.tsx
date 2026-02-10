@@ -27,15 +27,24 @@ export default async function ChatPage({
     category?: string;
     issue?: string;
     urgency?: string;
+    launch?: string;
+    nonce?: string;
   }>;
 }) {
   const resolved = searchParams ? await searchParams : undefined;
   const initialPrompt = buildPrompt(resolved);
+  const initialLaunchToken = resolved?.launch?.trim() || null;
+  const initialPromptToken =
+    resolved?.nonce?.trim() ||
+    initialLaunchToken ||
+    (initialPrompt ? `prompt:${initialPrompt}` : null);
 
   return (
     <HomePageClient
       initialThreadId={null}
       initialPrompt={initialPrompt}
+      initialPromptToken={initialPromptToken}
+      initialLaunchToken={initialLaunchToken}
       forceChat
     />
   );

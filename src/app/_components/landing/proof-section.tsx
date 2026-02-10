@@ -5,30 +5,24 @@ import { motion } from "framer-motion";
 const stories = [
   {
     title: "Loose hinge fixed in 10 minutes",
-    beforeImage:
-      "https://images.unsplash.com/featured/?door-hinge",
-    afterImage:
-      "https://images.unsplash.com/featured/?door,hardware",
+    beforeImage: "https://images.unsplash.com/featured/?door-hinge",
+    afterImage: "https://images.unsplash.com/featured/?door,hardware",
     note: "Aligned the hinges and tightened the frame.",
     story: "The door closed quietly again.",
     badge: "Avoided a $160 service call",
   },
   {
     title: "Running toilet stopped the same day",
-    beforeImage:
-      "https://images.unsplash.com/featured/?toilet,tank",
-    afterImage:
-      "https://images.unsplash.com/featured/?toilet,bathroom",
+    beforeImage: "https://images.unsplash.com/featured/?toilet,tank",
+    afterImage: "https://images.unsplash.com/featured/?toilet,bathroom",
     note: "Replaced the flapper and chain.",
     story: "Water waste stopped immediately.",
     badge: "Saved $180 in labor",
   },
   {
     title: "Wall crack repaired with a clean finish",
-    beforeImage:
-      "https://images.unsplash.com/featured/?cracked-wall",
-    afterImage:
-      "https://images.unsplash.com/featured/?drywall,repair",
+    beforeImage: "https://images.unsplash.com/featured/?cracked-wall",
+    afterImage: "https://images.unsplash.com/featured/?drywall,repair",
     note: "Patch, sand, and blend paint.",
     story: "The wall looked new again.",
     badge: "Avoided a $140 repair",
@@ -67,7 +61,7 @@ export function ProofSection() {
                       alt={`${story.title} before`}
                       className="h-full w-full object-cover"
                     />
-                    <span className="absolute left-3 top-3 rounded-full bg-black/60 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-white">
+                    <span className="absolute top-3 left-3 rounded-full bg-black/60 px-3 py-1 text-[11px] font-semibold tracking-[0.2em] text-white uppercase">
                       Before
                     </span>
                   </div>
@@ -77,16 +71,18 @@ export function ProofSection() {
                       alt={`${story.title} after`}
                       className="h-full w-full object-cover"
                     />
-                    <span className="absolute left-3 top-3 rounded-full bg-[var(--accent)] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-black">
+                    <span className="absolute top-3 left-3 rounded-full bg-[var(--accent)] px-3 py-1 text-[11px] font-semibold tracking-[0.2em] text-black uppercase">
                       After
                     </span>
                   </div>
                 </div>
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[rgba(12,16,20,0.9)] via-[rgba(12,16,20,0.7)] to-transparent px-4 pb-3 pt-8">
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[rgba(12,16,20,0.9)] via-[rgba(12,16,20,0.7)] to-transparent px-4 pt-8 pb-3">
                   <p className="text-xs font-semibold text-white">
                     {story.note}
                   </p>
-                  <p className="text-xs text-[var(--text-dim)]">{story.story}</p>
+                  <p className="text-xs text-[var(--text-dim)]">
+                    {story.story}
+                  </p>
                 </div>
               </div>
               <div className="space-y-3 p-6">

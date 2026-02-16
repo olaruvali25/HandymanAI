@@ -404,25 +404,6 @@ const ThreadLoadFallback = () => (
   </div>
 );
 
-const composerSuggestionItems = [
-  {
-    label: "Leaking shower",
-    preview: "Check cartridge and shower arm seal before opening the wall.",
-  },
-  {
-    label: "Broken hinge",
-    preview: "Start with hinge screw tension and frame alignment.",
-  },
-  {
-    label: "Hole in drywall",
-    preview: "Patch, sand, and repaint in one clean pass.",
-  },
-  {
-    label: "Clogged sink",
-    preview: "Run a trap and drain path check before chemical cleaners.",
-  },
-] as const;
-
 type ActionItem = ChatMessageAction;
 
 type MessageActions = {
@@ -1413,11 +1394,7 @@ const Composer = ({
   const [isListening, setIsListening] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [activeSuggestionPreview, setActiveSuggestionPreview] = useState<
-    string | null
-  >(null);
   const isPopoverReady = useIsClient();
-  const suggestionsRef = useRef<HTMLDivElement | null>(null);
   const filesWithIndex = useMemo(
     () => selectedFiles.map((file, index) => ({ file, index })),
     [selectedFiles],
@@ -1451,28 +1428,6 @@ const Composer = ({
   }, [draft]);
 
   const isEmpty = !draft.trim() && selectedFiles.length === 0;
-
-  useEffect(() => {
-    const element = suggestionsRef.current;
-    if (!element) return;
-    let intervalId: number | null = null;
-    const start = () => {
-      intervalId = window.setInterval(() => {
-        if (element.scrollWidth <= element.clientWidth) return;
-        const maxScrollLeft = element.scrollWidth - element.clientWidth;
-        if (element.scrollLeft >= maxScrollLeft - 1) {
-          element.scrollLeft = 0;
-          return;
-        }
-        element.scrollLeft += 0.6;
-      }, 30);
-    };
-    const timeoutId = window.setTimeout(start, 1000);
-    return () => {
-      window.clearTimeout(timeoutId);
-      if (intervalId) window.clearInterval(intervalId);
-    };
-  }, []);
 
   const handleCameraClick = () => {
     if (!canPhotos) return;
@@ -1682,33 +1637,6 @@ const Composer = ({
         data-empty={isEmpty}
         data-running={isRunning}
       >
-        <div className="mb-2">
-          <div
-            ref={suggestionsRef}
-            className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-2 pb-1"
-          >
-            {composerSuggestionItems.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                title={item.preview}
-                onClick={() => {
-                  setDraft(item.label);
-                  setActiveSuggestionPreview(item.preview);
-                }}
-                className="shrink-0 snap-start rounded-full border border-[var(--border)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text-dim)] transition hover:border-[var(--accent)]/45 hover:text-[var(--text)]"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          {activeSuggestionPreview ? (
-            <div className="mx-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--text-dim)]">
-              {activeSuggestionPreview}
-            </div>
-          ) : null}
-        </div>
-
         {selectedFiles.length > 0 && (
           <div className="animate-in slide-in-from-bottom-4 mx-2 mb-2 flex flex-col gap-3 rounded-[24px] bg-[var(--bg)]/40 p-4 duration-300">
             {imagePreviews.length > 0 && (

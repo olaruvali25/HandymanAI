@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PrimaryFlowButton } from "@/components/ui/flow-button";
+import { useUser } from "@/lib/useUser";
 
 type SpeechRecognitionResultLike = { transcript?: string };
 type SpeechRecognitionEventLike = {
@@ -92,6 +93,7 @@ function WarmRayBackground() {
 
 export function HeroSection() {
   const router = useRouter();
+  const { isAuthenticated, user } = useUser();
   const [message, setMessage] = useState("");
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState<string | null>(null);
@@ -222,6 +224,12 @@ export function HeroSection() {
   const activeSuggestionMeta =
     suggestions.find((item) => item.title === activeSuggestion) ?? null;
   const scrollingSuggestions = [...suggestions, ...suggestions];
+  const firstName = (() => {
+    if (!isAuthenticated || !user?.name) return null;
+    const cleaned = user.name.trim();
+    if (!cleaned) return null;
+    return cleaned.split(/\s+/)[0] ?? null;
+  })();
 
   return (
     <section id="home" className="relative overflow-hidden pb-20">
@@ -234,6 +242,7 @@ export function HeroSection() {
           transition={{ duration: 0.45 }}
           className="font-display max-w-4xl text-4xl font-semibold tracking-tight text-[#1f2a35] sm:text-5xl lg:text-6xl"
         >
+          {firstName ? `Hey ${firstName}, ` : ""}
           What needs{" "}
           <span className="bg-gradient-to-b from-[#ff8a2f] via-[#ff7a1a] to-[#ffb072] bg-clip-text text-transparent italic">
             fixing
@@ -358,9 +367,9 @@ export function HeroSection() {
 
           <div
             ref={suggestionAreaRef}
-            className="mt-4 overflow-hidden rounded-2xl border border-[#ecdcc9] bg-white/86 p-2"
+            className="relative mt-4 -mx-4 overflow-hidden sm:mx-0"
           >
-            <div className="animate-chip-carousel flex w-max items-center gap-2 hover:[animation-play-state:paused]">
+            <div className="animate-chip-carousel flex w-max items-center gap-2 px-4 hover:[animation-play-state:paused] sm:px-0">
               {scrollingSuggestions.map((item, index) => (
                 <button
                   key={`${item.title}-${index}`}

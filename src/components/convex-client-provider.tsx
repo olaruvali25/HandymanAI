@@ -8,7 +8,6 @@ import { useState } from "react";
 import { I18nextProvider } from "react-i18next";
 
 import { env } from "@/env";
-import AuthCodeHandler from "@/components/AuthCodeHandler";
 import i18n from "@/i18n/i18n";
 
 const fallbackDevUrl = "http://127.0.0.1:3210";
@@ -37,7 +36,6 @@ export default function ConvexClientProvider({
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
         <ConvexAuthNextjsProvider client={convex}>
-          <AuthCodeHandler />
           {children}
         </ConvexAuthNextjsProvider>
       </I18nextProvider>

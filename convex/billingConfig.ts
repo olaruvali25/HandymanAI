@@ -12,9 +12,9 @@ export const planSchema = v.union(
 
 export const PLAN_CREDITS: Record<Plan, number> = {
   none: 0,
-  starter: 300,
-  plus: 800,
-  pro: 1600,
+  starter: 500,
+  plus: 1200,
+  pro: 2000,
 };
 
 export const PLAN_RANK: Record<Plan, number> = {

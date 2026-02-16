@@ -22,6 +22,8 @@ import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/shallow";
+import { LoadingOutlined } from "@ant-design/icons";
+import { Spin } from "antd";
 import {
   AssistantRuntimeProvider,
   ComposerPrimitive,
@@ -67,7 +69,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import ShimmerText from "@/components/kokonutui/shimmer-text";
 import {
   CHAT_MAX_IMAGE_ATTACHMENT_BYTES,
   type ChatAttachment,
@@ -402,6 +403,25 @@ const ThreadLoadFallback = () => (
     </div>
   </div>
 );
+
+const composerSuggestionItems = [
+  {
+    label: "Leaking shower",
+    preview: "Check cartridge and shower arm seal before opening the wall.",
+  },
+  {
+    label: "Broken hinge",
+    preview: "Start with hinge screw tension and frame alignment.",
+  },
+  {
+    label: "Hole in drywall",
+    preview: "Patch, sand, and repaint in one clean pass.",
+  },
+  {
+    label: "Clogged sink",
+    preview: "Run a trap and drain path check before chemical cleaners.",
+  },
+] as const;
 
 type ActionItem = ChatMessageAction;
 
@@ -1320,16 +1340,29 @@ const TypingIndicator = () => {
 
   return (
     <div className="px-4 py-2">
-      <div className="flex w-full flex-col items-start gap-2">
-        <ShimmerText
-          text="Processing your request..."
-          className="from-(--accent)! via-(--accent-soft)! to-(--accent)! bg-size-[200%_100%]! text-xs! font-semibold!"
-        />
-        <div className="typing-bubble max-w-[85%] rounded-2xl border border-[var(--border)] bg-[var(--bg-elev)] px-5 py-3 text-[var(--text)]">
-          <div className="typing-dots">
-            <span className="typing-dot" />
-            <span className="typing-dot" />
-            <span className="typing-dot" />
+      <div className="flex w-full items-start">
+        <div className="typing-bubble inline-flex max-w-[85%] items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-elev)] px-4 py-3 text-[var(--text)] shadow-[var(--shadow-soft)]">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)]/15 text-[var(--accent)]">
+            <WrenchIcon className="h-4 w-4 fill-current" />
+          </span>
+          <div className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold tracking-[0.16em] text-[var(--muted)] uppercase">
+              Fixly diagnosis
+            </span>
+            <div className="inline-flex items-center gap-2 text-sm text-[var(--text)]">
+              <Spin
+                indicator={
+                  <LoadingOutlined
+                    spin
+                    style={{ color: "var(--accent)", fontSize: 16 }}
+                  />
+                }
+                size="small"
+              />
+              <span className="text-xs text-[var(--text-dim)]">
+                Processing your request...
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -1380,7 +1413,11 @@ const Composer = ({
   const [isListening, setIsListening] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [activeSuggestionPreview, setActiveSuggestionPreview] = useState<
+    string | null
+  >(null);
   const isPopoverReady = useIsClient();
+  const suggestionsRef = useRef<HTMLDivElement | null>(null);
   const filesWithIndex = useMemo(
     () => selectedFiles.map((file, index) => ({ file, index })),
     [selectedFiles],
@@ -1414,6 +1451,28 @@ const Composer = ({
   }, [draft]);
 
   const isEmpty = !draft.trim() && selectedFiles.length === 0;
+
+  useEffect(() => {
+    const element = suggestionsRef.current;
+    if (!element) return;
+    let intervalId: number | null = null;
+    const start = () => {
+      intervalId = window.setInterval(() => {
+        if (element.scrollWidth <= element.clientWidth) return;
+        const maxScrollLeft = element.scrollWidth - element.clientWidth;
+        if (element.scrollLeft >= maxScrollLeft - 1) {
+          element.scrollLeft = 0;
+          return;
+        }
+        element.scrollLeft += 0.6;
+      }, 30);
+    };
+    const timeoutId = window.setTimeout(start, 1000);
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (intervalId) window.clearInterval(intervalId);
+    };
+  }, []);
 
   const handleCameraClick = () => {
     if (!canPhotos) return;
@@ -1619,10 +1678,37 @@ const Composer = ({
   return (
     <>
       <ComposerPrimitive.Root
-        className="group/composer glass-panel-heavy hover:shadow-soft mx-auto mb-6 w-full max-w-3xl overflow-hidden rounded-[32px] p-2 transition-all"
+        className="group/composer glass-panel-heavy hover:shadow-soft mx-auto mb-6 w-full max-w-3xl overflow-hidden rounded-[28px] p-2 transition-all"
         data-empty={isEmpty}
         data-running={isRunning}
       >
+        <div className="mb-2">
+          <div
+            ref={suggestionsRef}
+            className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-2 pb-1"
+          >
+            {composerSuggestionItems.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                title={item.preview}
+                onClick={() => {
+                  setDraft(item.label);
+                  setActiveSuggestionPreview(item.preview);
+                }}
+                className="shrink-0 snap-start rounded-full border border-[var(--border)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text-dim)] transition hover:border-[var(--accent)]/45 hover:text-[var(--text)]"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {activeSuggestionPreview ? (
+            <div className="mx-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--text-dim)]">
+              {activeSuggestionPreview}
+            </div>
+          ) : null}
+        </div>
+
         {selectedFiles.length > 0 && (
           <div className="animate-in slide-in-from-bottom-4 mx-2 mb-2 flex flex-col gap-3 rounded-[24px] bg-[var(--bg)]/40 p-4 duration-300">
             {imagePreviews.length > 0 && (
@@ -1734,7 +1820,7 @@ const Composer = ({
 
           <div className="relative flex min-h-[40px] flex-1 items-center overflow-hidden">
             <ComposerPrimitive.Input
-              placeholder="Describe the issue..."
+              placeholder="What is happening right now?"
               className="w-full resize-none bg-transparent px-1 py-2 text-base leading-relaxed text-[var(--text)] outline-none placeholder:text-[var(--muted)]/40"
               submitOnEnter={false}
               value={draft}
@@ -3081,23 +3167,6 @@ const ChatThreadContent = ({
     void saveRepairWorkspace(repairNoteRef.current, toolsListRef.current);
   }, [saveRepairWorkspace]);
 
-  const handleToolsListChange = useCallback(
-    (value: string) => {
-      setToolsList(value);
-      toolsListRef.current = value;
-      scheduleRepairWorkspaceSave();
-    },
-    [scheduleRepairWorkspaceSave],
-  );
-
-  const handleToolsListBlur = useCallback(() => {
-    if (repairNoteSaveTimerRef.current !== null) {
-      window.clearTimeout(repairNoteSaveTimerRef.current);
-      repairNoteSaveTimerRef.current = null;
-    }
-    void saveRepairWorkspace(repairNoteRef.current, toolsListRef.current);
-  }, [saveRepairWorkspace]);
-
   useEffect(() => {
     return () => {
       if (repairNoteSaveTimerRef.current !== null) {
@@ -3845,9 +3914,6 @@ const ChatThreadContent = ({
                       note={repairNote}
                       onNoteChange={handleRepairNoteChange}
                       onNoteBlur={handleRepairNoteBlur}
-                      toolsList={toolsList}
-                      onToolsListChange={handleToolsListChange}
-                      onToolsListBlur={handleToolsListBlur}
                     />
                   )}
                 </SidebarInset>
@@ -3855,8 +3921,8 @@ const ChatThreadContent = ({
             ) : (
               <div className="relative flex h-full min-h-0 flex-1 flex-row overflow-hidden">
                 <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-                  <div className="hidden items-center justify-between border-b border-[var(--border)] bg-[var(--bg)]/95 px-4 py-3 md:flex">
-                    <Link href="/" className="flex items-center gap-3">
+                  <div className="hidden items-center justify-between border-b border-[var(--border)] bg-[var(--bg)]/95 px-4 py-3">
+                    <Link href="/#home" className="flex items-center gap-3">
                       <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent)] text-black shadow-[var(--shadow-soft)]">
                         <WrenchIcon className="h-5 w-5 fill-current" />
                       </div>
@@ -3987,9 +4053,6 @@ const ChatThreadContent = ({
                   note={repairNote}
                   onNoteChange={handleRepairNoteChange}
                   onNoteBlur={handleRepairNoteBlur}
-                  toolsList={toolsList}
-                  onToolsListChange={handleToolsListChange}
-                  onToolsListBlur={handleToolsListBlur}
                 />
               </div>
             )}
@@ -4010,7 +4073,7 @@ const ChatThreadContent = ({
                   }
                   onClick={() => setIsContextOpen((prev) => !prev)}
                   className={cn(
-                    "fixed right-2 z-[55] inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-elev)]/95 px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] text-white uppercase shadow-[0_10px_30px_rgba(0,0,0,0.45)] backdrop-blur-xl transition-all md:hidden",
+                    "fixed right-2 z-[55] inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-white/95 px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] text-[var(--text)] uppercase shadow-[var(--shadow-soft)] backdrop-blur-xl transition-all md:hidden",
                     isContextOpen
                       ? "top-[76px] border-[var(--accent)]/40 text-[var(--accent)]"
                       : "top-1/2 -translate-y-1/2 hover:border-[var(--accent)]/40 hover:text-[var(--accent)]",
@@ -4032,7 +4095,7 @@ const ChatThreadContent = ({
                 >
                   <ContextPanel
                     variant="mobile"
-                    className="h-full rounded-none border-y-0 border-r-0 border-l border-[var(--border)] bg-[var(--bg-elev)]/95 shadow-[-28px_0_60px_rgba(0,0,0,0.5)] backdrop-blur-xl"
+                    className="h-full rounded-none border-y-0 border-r-0 border-l border-[var(--border)] bg-white/95 shadow-[-28px_0_60px_rgba(0,0,0,0.18)] backdrop-blur-xl"
                     credits={creditsValue}
                     threadStatus={threadLifecycleStatus}
                     onToggleThreadStatus={handleToggleThreadStatus}
@@ -4040,9 +4103,6 @@ const ChatThreadContent = ({
                     note={repairNote}
                     onNoteChange={handleRepairNoteChange}
                     onNoteBlur={handleRepairNoteBlur}
-                    toolsList={toolsList}
-                    onToolsListChange={handleToolsListChange}
-                    onToolsListBlur={handleToolsListBlur}
                   />
                 </aside>
               </>

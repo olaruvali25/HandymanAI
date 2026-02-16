@@ -1,7 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { ArrowRight, Wrench } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -20,49 +19,40 @@ export function CtaSection() {
   };
 
   return (
-    <section className="relative w-full overflow-hidden py-24 text-center md:py-32">
-      <div className="absolute inset-0">
-        <div className="absolute inset-0 bg-gradient-to-b from-[rgba(12,16,20,0.7)] via-[rgba(12,16,20,0.9)] to-[var(--bg)]" />
-      </div>
+    <section className="relative w-full pb-14 md:pb-20">
+      <div className="mx-auto w-full max-w-5xl px-4 md:px-6">
+        <div className="glass-panel-premium rounded-3xl p-7 sm:p-8">
+          <h2 className="font-display text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
+            Ready to start your repair?
+          </h2>
+          <p className="mt-2 text-sm text-[var(--text-dim)] sm:text-base">
+            Ask your question now and move straight into the Fixly workspace.
+          </p>
 
-      <div className="relative z-10 mx-auto flex max-w-2xl flex-col items-center gap-6 px-4">
-        <motion.h2
-          initial={{ opacity: 0, y: 14 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className="font-display text-4xl font-semibold tracking-tight text-white md:text-5xl"
-        >
-          Go to Fixly. Start your repair.
-        </motion.h2>
-        <p className="text-base text-[var(--text-dim)] sm:text-lg">
-          The fastest way to turn a problem into a finished fix.
-        </p>
-
-        <div className="glass-panel-premium w-full max-w-2xl rounded-2xl p-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface)] text-[var(--accent)]">
-              <Wrench className="h-5 w-5" />
+          <div className="mt-5 rounded-2xl border border-[var(--border)] bg-white p-4">
+            <div className="flex items-end gap-3">
+              <textarea
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    handleStart();
+                  }
+                }}
+                placeholder="Describe your repair to begin"
+                rows={3}
+                className="min-h-[104px] flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-relaxed text-[var(--text)] placeholder-[var(--muted)] focus:outline-none sm:min-h-[84px] sm:text-base"
+              />
+              <button
+                type="button"
+                onClick={handleStart}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-[#2b190a] transition hover:bg-[var(--accent-soft)]"
+                aria-label="Start fixing"
+              >
+                <ArrowRight className="h-5 w-5" />
+              </button>
             </div>
-            <input
-              type="text"
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  handleStart();
-                }
-              }}
-              placeholder="Describe your repair to start now..."
-              className="flex-1 bg-transparent text-sm text-white placeholder-[var(--muted)] focus:outline-none sm:text-base"
-            />
-            <button
-              type="button"
-              onClick={handleStart}
-              className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent)] text-black transition hover:bg-[var(--accent-soft)]"
-              aria-label="Start fixing"
-            >
-              <ArrowRight className="h-5 w-5" />
-            </button>
           </div>
         </div>
       </div>

@@ -17,6 +17,7 @@ import {
   Trash2,
   Check,
   X,
+  Star,
 } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -44,13 +45,16 @@ const getStatus = (status: "ongoing" | "finished" | undefined) => {
   if (status !== "finished") {
     return {
       label: "Ongoing",
-      className: "border-amber-400/30 bg-amber-500/10 text-amber-200",
+      className:
+        "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]",
+      iconClass: "text-[var(--muted)]",
       icon: Activity,
     };
   }
   return {
     label: "Solved",
-    className: "border-emerald-400/30 bg-emerald-500/10 text-emerald-200",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    iconClass: "text-emerald-700",
     icon: CheckCircle2,
   };
 };
@@ -71,6 +75,10 @@ export default function HistoryPage() {
     Set<Id<"chatThreads">>
   >(() => new Set());
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [favoriteThreadIds, setFavoriteThreadIds] = useState<
+    Set<Id<"chatThreads">>
+  >(() => new Set());
 
   const renameThread = useMutation(api.chatHistory.renameThread);
   const deleteThread = useMutation(api.chatHistory.deleteThread);
@@ -82,11 +90,14 @@ export default function HistoryPage() {
 
   const filteredThreads = useMemo(() => {
     if (!threads) return [];
-    if (!searchQuery) return threads;
-    return threads.filter((t) =>
+    const source = showFavoritesOnly
+      ? threads.filter((thread) => favoriteThreadIds.has(thread.id))
+      : threads;
+    if (!searchQuery) return source;
+    return source.filter((t) =>
       t.title.toLowerCase().includes(searchQuery.toLowerCase()),
     );
-  }, [threads, searchQuery]);
+  }, [threads, searchQuery, showFavoritesOnly, favoriteThreadIds]);
 
   const stats = useMemo(() => {
     if (!threads) {
@@ -96,6 +107,14 @@ export default function HistoryPage() {
     const solved = threads.filter((t) => t.status === "finished").length;
     return { total: threads.length, ongoing, solved };
   }, [threads]);
+
+  const favoritesCount = useMemo(() => {
+    if (!threads) return 0;
+    return threads.reduce(
+      (count, thread) => (favoriteThreadIds.has(thread.id) ? count + 1 : count),
+      0,
+    );
+  }, [threads, favoriteThreadIds]);
 
   const startRename = (threadId: Id<"chatThreads">, currentTitle: string) => {
     setEditingThreadId(threadId);
@@ -116,6 +135,29 @@ export default function HistoryPage() {
   const allFilteredSelected =
     filteredThreads.length > 0 &&
     selectedInFilteredCount === filteredThreads.length;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem("fixly.favorite-repairs");
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as string[];
+      if (!Array.isArray(parsed)) return;
+      setFavoriteThreadIds(
+        new Set(parsed.map((id) => id as Id<"chatThreads">)),
+      );
+    } catch {
+      // Ignore invalid local data and continue with empty favourites.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(
+      "fixly.favorite-repairs",
+      JSON.stringify(Array.from(favoriteThreadIds)),
+    );
+  }, [favoriteThreadIds]);
 
   useEffect(() => {
     if (!threads) {
@@ -139,7 +181,36 @@ export default function HistoryPage() {
       if (!changed && next.size === current.size) return current;
       return next;
     });
+
+    setFavoriteThreadIds((current) => {
+      const valid = new Set(threads.map((thread) => thread.id));
+      const next = new Set<Id<"chatThreads">>();
+      let changed = false;
+
+      current.forEach((id) => {
+        if (valid.has(id)) {
+          next.add(id);
+          return;
+        }
+        changed = true;
+      });
+
+      if (!changed && next.size === current.size) return current;
+      return next;
+    });
   }, [threads]);
+
+  const toggleFavorite = (threadId: Id<"chatThreads">) => {
+    setFavoriteThreadIds((current) => {
+      const next = new Set(current);
+      if (next.has(threadId)) {
+        next.delete(threadId);
+      } else {
+        next.add(threadId);
+      }
+      return next;
+    });
+  };
 
   const toggleSelectionMode = () => {
     setSelectionMode((current) => {
@@ -210,7 +281,7 @@ export default function HistoryPage() {
         <div className="section-sheen absolute inset-0 opacity-60" />
         <div className="relative mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 md:px-6 md:py-12">
           <div className="flex flex-col gap-3">
-            <h1 className="font-display text-3xl font-semibold text-white md:text-4xl">
+            <h1 className="font-display text-3xl font-semibold text-[var(--text)] md:text-4xl">
               My Repairs
             </h1>
             <p className="max-w-2xl text-sm text-[var(--text-dim)] md:text-base">
@@ -231,7 +302,7 @@ export default function HistoryPage() {
                 <div className="text-xs tracking-[0.2em] text-[var(--muted)] uppercase">
                   {stat.label}
                 </div>
-                <div className="mt-2 text-2xl font-semibold text-white">
+                <div className="mt-2 text-2xl font-semibold text-[var(--text)]">
                   {stat.value}
                 </div>
               </div>
@@ -245,8 +316,27 @@ export default function HistoryPage() {
                 placeholder="Search repairs..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-full border border-[var(--border)] bg-[var(--surface)] py-2 pr-4 pl-9 text-sm text-white placeholder-[var(--muted)] focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] focus:outline-none"
+                className="w-full rounded-full border border-[var(--border)] bg-[var(--surface)] py-2 pr-4 pl-9 text-sm text-[var(--text)] placeholder-[var(--muted)] focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] focus:outline-none"
               />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowFavoritesOnly((current) => !current)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
+                  showFavoritesOnly
+                    ? "border-amber-300 bg-amber-50 text-amber-700"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-dim)] hover:border-[var(--accent)]/40 hover:text-[var(--text)]"
+                }`}
+              >
+                <Star
+                  className={`h-3.5 w-3.5 ${showFavoritesOnly ? "fill-current" : ""}`}
+                />
+                Favourites
+                <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px]">
+                  {favoritesCount}
+                </span>
+              </button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Link
@@ -262,7 +352,7 @@ export default function HistoryPage() {
                       <button
                         type="button"
                         onClick={toggleSelectAllFiltered}
-                        className="inline-flex items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold text-white transition hover:border-[var(--accent)]/50"
+                        className="inline-flex items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold text-[var(--text)] transition hover:border-[var(--accent)]/50"
                       >
                         {allFilteredSelected ? "Clear all" : "Select all"}
                       </button>
@@ -272,7 +362,7 @@ export default function HistoryPage() {
                           selectedThreadIds.size === 0 || isBulkDeleting
                         }
                         onClick={bulkDeleteSelected}
-                        className="inline-flex items-center justify-center rounded-full border border-rose-400/40 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-200 transition disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex items-center justify-center rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {isBulkDeleting
                           ? "Deleting..."
@@ -290,7 +380,7 @@ export default function HistoryPage() {
                     <button
                       type="button"
                       onClick={toggleSelectionMode}
-                      className="inline-flex items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold text-white transition hover:border-[var(--accent)]/50"
+                      className="inline-flex items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold text-[var(--text)] transition hover:border-[var(--accent)]/50"
                     >
                       Select multiple
                     </button>
@@ -329,11 +419,15 @@ export default function HistoryPage() {
             <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--muted)]">
               <Folder className="h-8 w-8" />
             </div>
-            <h3 className="text-lg font-medium text-white">No repairs found</h3>
+            <h3 className="text-lg font-medium text-[var(--text)]">
+              No repairs found
+            </h3>
             <p className="mt-2 max-w-sm text-[var(--muted)]">
               {searchQuery
                 ? "Try a different search term."
-                : "Start a new repair to build your history dashboard."}
+                : showFavoritesOnly
+                  ? "No favourites yet. Tap the star on a repair card to add one."
+                  : "Start a new repair to build your history dashboard."}
             </p>
             {!searchQuery && (
               <Link
@@ -354,6 +448,7 @@ export default function HistoryPage() {
               const isSaving = savingThreadId === thread.id;
               const isDeleting = deletingThreadId === thread.id;
               const isSelected = selectedThreadIds.has(thread.id);
+              const isFavorite = favoriteThreadIds.has(thread.id);
 
               return (
                 <motion.div
@@ -387,7 +482,7 @@ export default function HistoryPage() {
                               onChange={(event) =>
                                 setEditingTitle(event.target.value)
                               }
-                              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-white focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] focus:outline-none"
+                              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] focus:outline-none"
                               placeholder="Rename repair"
                             />
                             <div className="flex items-center gap-2">
@@ -409,7 +504,7 @@ export default function HistoryPage() {
                                     setSavingThreadId(null);
                                   }
                                 }}
-                                className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-200 disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 disabled:opacity-50"
                               >
                                 <Check className="h-3.5 w-3.5" />
                                 Save
@@ -428,7 +523,7 @@ export default function HistoryPage() {
                           </div>
                         ) : (
                           <>
-                            <h3 className="line-clamp-2 text-base font-semibold text-white">
+                            <h3 className="line-clamp-2 text-base font-semibold text-[var(--text)]">
                               {thread.title}
                             </h3>
                             <div className="mt-1 text-xs text-[var(--muted)]">
@@ -442,7 +537,7 @@ export default function HistoryPage() {
                       <span
                         className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] uppercase ${status.className}`}
                       >
-                        <StatusIcon className="h-3 w-3" />
+                        <StatusIcon className={`h-3 w-3 ${status.iconClass}`} />
                         {status.label}
                       </span>
                       {selectionMode ? (
@@ -463,7 +558,7 @@ export default function HistoryPage() {
                   </p>
 
                   <div className="mt-6 flex justify-center text-xs text-[var(--muted)]">
-                    <div className="flex w-full flex-wrap items-center justify-center gap-2">
+                    <div className="flex w-full flex-nowrap items-center justify-center gap-1.5">
                       {selectionMode ? (
                         <p className="text-[11px] text-[var(--muted)]">
                           Tap card to select this repair
@@ -471,18 +566,52 @@ export default function HistoryPage() {
                       ) : (
                         <>
                           {!isEditing ? (
-                            <button
-                              data-card-action="true"
-                              type="button"
-                              onClick={() =>
-                                startRename(thread.id, thread.title)
-                              }
-                              className="inline-flex min-w-[92px] items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-white transition hover:border-[var(--accent)]/50"
-                            >
-                              <PencilLine className="h-3.5 w-3.5" />
-                              Rename
-                            </button>
+                            <>
+                              <button
+                                data-card-action="true"
+                                type="button"
+                                onClick={() => toggleFavorite(thread.id)}
+                                className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
+                                  isFavorite
+                                    ? "border-amber-300 bg-amber-50 text-amber-700"
+                                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-amber-300 hover:text-amber-700"
+                                }`}
+                                aria-label={
+                                  isFavorite
+                                    ? "Remove from favourites"
+                                    : "Add to favourites"
+                                }
+                                title={
+                                  isFavorite
+                                    ? "Remove from favourites"
+                                    : "Add to favourites"
+                                }
+                              >
+                                <Star
+                                  className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`}
+                                />
+                              </button>
+                              <button
+                                data-card-action="true"
+                                type="button"
+                                onClick={() =>
+                                  startRename(thread.id, thread.title)
+                                }
+                                className="inline-flex shrink-0 items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text)] transition hover:border-[var(--accent)]/50"
+                              >
+                                <PencilLine className="h-3.5 w-3.5" />
+                                Rename
+                              </button>
+                            </>
                           ) : null}
+                          <Link
+                            data-card-action="true"
+                            href={`/c/${thread.id}`}
+                            className="inline-flex shrink-0 items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-black transition hover:border-[var(--accent)]/50"
+                          >
+                            Re-open
+                            <ArrowRight className="h-3 w-3" />
+                          </Link>
                           <button
                             data-card-action="true"
                             type="button"
@@ -502,19 +631,11 @@ export default function HistoryPage() {
                                 setDeletingThreadId(null);
                               }
                             }}
-                            className="inline-flex min-w-[92px] items-center justify-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/10 px-3 py-1 text-[11px] font-semibold text-rose-200 disabled:opacity-50"
+                            className="inline-flex shrink-0 items-center justify-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             Delete
                           </button>
-                          <Link
-                            data-card-action="true"
-                            href={`/c/${thread.id}`}
-                            className="inline-flex min-w-[92px] items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-[var(--accent)] transition hover:border-[var(--accent)]/50"
-                          >
-                            Re-open
-                            <ArrowRight className="h-3 w-3" />
-                          </Link>
                         </>
                       )}
                     </div>

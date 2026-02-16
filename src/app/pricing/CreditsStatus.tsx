@@ -8,20 +8,19 @@ export default function CreditsStatus() {
   if (!entitlements) return null;
 
   return (
-    <div className="mt-8 rounded-3xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm transition-colors hover:bg-white/10">
-      <div className="text-xs font-medium tracking-widest text-[var(--muted)] uppercase">
+    <div className="rounded-3xl border border-[var(--border)] bg-white p-5 shadow-[var(--shadow-soft)]">
+      <p className="text-xs font-semibold tracking-[0.2em] text-[var(--muted)] uppercase">
         Your balance
-      </div>
-      <div className="mt-2 text-3xl font-bold tracking-tight text-white">
+      </p>
+      <p className="mt-2 text-3xl font-semibold tracking-tight text-[var(--text)]">
         {typeof entitlements.credits === "number"
           ? `${entitlements.credits} credits`
           : "Credits unavailable"}
-      </div>
+      </p>
       {!entitlements.userHasAccount ? (
-        <div className="mt-3 text-sm leading-relaxed text-[var(--muted)]">
-          You&apos;re browsing as a guest. Your credits carry over if you create
-          an account later.
-        </div>
+        <p className="mt-2 text-sm text-[var(--text-dim)]">
+          You are browsing as a guest. Credits carry over after signup.
+        </p>
       ) : null}
     </div>
   );

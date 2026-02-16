@@ -1,69 +1,100 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { Camera, MessageCircle, ClipboardCheck, Wrench } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ConfigProvider, Divider, Steps } from "antd";
 
-const steps = [
+const flow = [
   {
-    icon: MessageCircle,
     title: "Describe the issue",
-    desc: "Tell Fixly what you are seeing or hearing.",
+    label: "Tell Fixly what is happening in plain words.",
+    detail:
+      "Write what you see, hear, or smell. Example: sink drains slowly and gurgles.",
   },
   {
-    icon: Camera,
-    title: "Add context",
-    desc: "Share a photo for instant visual diagnosis.",
+    title: "Add a photo (optional)",
+    label: "A photo helps diagnose faster.",
+    detail:
+      "Upload or take a quick photo so Fixly can narrow likely causes and avoid trial-and-error.",
   },
   {
-    icon: ClipboardCheck,
-    title: "Get a plan",
-    desc: "Clear steps, tools, and safety notes.",
+    title: "Get your plan",
+    label: "Receive steps, tool list, and safe checks.",
+    detail:
+      "Follow the step sequence inside chat and update progress as you complete each part.",
   },
   {
-    icon: Wrench,
-    title: "Fix it",
-    desc: "Follow the workflow with confidence.",
+    title: "Finish and save",
+    label: "Keep the repair in history for later.",
+    detail:
+      "Re-open the same repair anytime if you need to continue or verify the fix later.",
   },
 ];
 
 export function StoriesSection() {
+  const [current, setCurrent] = useState(0);
+  const stepItems = useMemo(
+    () =>
+      flow.map((item) => ({
+        title: item.title,
+        content: item.label,
+      })),
+    [],
+  );
+
   return (
-    <section className="relative w-full bg-[var(--bg-elev)]/40 py-20 md:py-28">
-      <div className="mx-auto flex max-w-6xl flex-col gap-10 px-4 md:px-6">
+    <section id="how-it-works" className="relative w-full py-14 md:py-20">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 md:px-6">
         <div className="max-w-2xl">
-          <h2 className="font-display text-3xl font-semibold text-white sm:text-4xl">
-            How Fixly works
-          </h2>
-          <p className="mt-3 text-sm text-[var(--text-dim)] sm:text-base">
-            Visual, structured guidance. Designed to feel like a real repair
-            tool.
+          <p className="text-xs font-semibold tracking-[0.2em] text-[var(--muted)] uppercase">
+            How it works
           </p>
+          <h2 className="font-display mt-2 text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
+            Fixly guides every repair step by step
+          </h2>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {steps.map((step, index) => (
-            <motion.div
-              key={step.title}
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: index * 0.06 }}
-              className="glass-panel flex flex-col gap-4 rounded-2xl p-6"
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--surface)] text-[var(--accent)]">
-                <step.icon className="h-6 w-6" />
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold tracking-[0.25em] text-[var(--muted)] uppercase">
-                  Step {index + 1}
-                </p>
-                <h3 className="text-lg font-semibold text-white">
-                  {step.title}
-                </h3>
-                <p className="text-sm text-[var(--text-dim)]">{step.desc}</p>
-              </div>
-            </motion.div>
-          ))}
+        <div className="glass-panel-premium rounded-3xl p-4 sm:p-5">
+          <ConfigProvider
+            theme={{
+              token: {
+                colorPrimary: "#ff7a1a",
+                colorText: "#1e2a34",
+                colorTextDescription: "#4b5b68",
+              },
+            }}
+          >
+            <div className="hidden md:block">
+              <Steps
+                current={current}
+                onChange={setCurrent}
+                items={stepItems}
+                responsive
+              />
+            </div>
+
+            <div className="md:hidden">
+              <Steps
+                current={current}
+                onChange={setCurrent}
+                orientation="vertical"
+                items={stepItems}
+              />
+            </div>
+          </ConfigProvider>
+
+          <Divider className="my-4 border-[var(--border)]" />
+
+          <div className="rounded-2xl border border-[var(--border)] bg-white p-4">
+            <p className="text-xs font-semibold tracking-[0.16em] text-[var(--muted)] uppercase">
+              Step {current + 1}
+            </p>
+            <h3 className="mt-1 text-lg font-semibold text-[var(--text)]">
+              {flow[current]?.title}
+            </h3>
+            <p className="mt-2 text-sm text-[var(--text-dim)]">
+              {flow[current]?.detail}
+            </p>
+          </div>
         </div>
       </div>
     </section>

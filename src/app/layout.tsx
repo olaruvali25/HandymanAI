@@ -1,21 +1,21 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans, Sora } from "next/font/google";
+import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
 import { ConvexAuthNextjsServerProvider } from "@convex-dev/auth/nextjs/server";
 import ConvexClientProvider from "@/components/convex-client-provider";
 import { AppShell } from "@/components/layout/AppShell";
 import "./globals.css";
 
-const plexSans = IBM_Plex_Sans({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-plex",
+  variable: "--font-jakarta",
 });
 
-const sora = Sora({
+const inter = Inter({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-sora",
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-inter",
 });
 
 export const metadata: Metadata = {
@@ -35,7 +35,7 @@ export default async function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${plexSans.variable} ${sora.variable} bg-[var(--bg)] text-[var(--text)] antialiased`}
+        className={`${plusJakartaSans.variable} ${inter.variable} bg-[var(--bg)] text-[var(--text)] antialiased`}
         suppressHydrationWarning
       >
         <Script id="fixly-strip-bis-skin" strategy="beforeInteractive">

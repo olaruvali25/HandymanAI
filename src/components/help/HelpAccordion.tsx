@@ -18,18 +18,18 @@ export default function HelpAccordion({ items }: HelpAccordionProps) {
       {items.map((item, index) => (
         <div
           key={index}
-          className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02] transition-colors hover:bg-white/[0.04]"
+          className="overflow-hidden rounded-2xl border border-[var(--border)] bg-white/85 transition-colors hover:bg-white"
         >
           <button
             onClick={() => setOpenIndex(openIndex === index ? null : index)}
             className="flex w-full items-center justify-between px-6 py-5 text-left focus:outline-none"
             aria-expanded={openIndex === index}
           >
-            <span className="text-base font-medium text-white sm:text-lg">
+            <span className="text-base font-medium text-[var(--text)] sm:text-lg">
               {item.question}
             </span>
             <span
-              className={`ml-4 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/20 text-white transition-transform duration-300 ${
+              className={`ml-4 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text-dim)] transition-transform duration-300 ${
                 openIndex === index ? "rotate-180" : ""
               }`}
             >

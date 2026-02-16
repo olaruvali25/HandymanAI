@@ -4,77 +4,68 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAction } from "convex/react";
-import { Check, Shield, Zap, DollarSign } from "lucide-react";
+import { CheckCircle2, CircleHelp, ShieldCheck, Zap } from "lucide-react";
 import { api } from "@convex/_generated/api";
 import CreditsStatus from "./CreditsStatus";
-import TopUpCredits from "@/app/pricing/TopUpCredits";
-import PlanCheckoutButton from "@/app/pricing/PlanCheckoutButton";
+import PlanCheckoutButton from "./PlanCheckoutButton";
+import TopUpCredits from "./TopUpCredits";
 
 const PLANS = [
   {
     id: "starter",
-    name: "Essential",
+    name: "Starter",
     price: "$12",
     period: "/month",
-    credits: 300,
-    description: "Best for occasional home fixes",
-    features: [
-      "Structured diagnostics",
-      "Text guidance",
-      "Standard response time",
-    ],
+    credits: 500,
+    description: "For occasional repair help",
+    features: ["Structured diagnosis", "Step plan", "History access"],
     highlight: false,
-    cta: "Start Essential",
+    cta: "Start Starter",
   },
   {
     id: "plus",
-    name: "Pro Owner",
+    name: "Plus",
     price: "$24",
     period: "/month",
-    credits: 800,
-    description: "Best for active homeowners and renters",
+    credits: 1200,
+    description: "For active homeowners",
     features: [
-      "Visual diagnostics (photos)",
-      "Priority analysis",
-      "Repair history",
-      "Cost & parts guidance",
+      "Photo diagnostics",
+      "Priority responses",
+      "Repair workspace tools",
     ],
     highlight: true,
-    cta: "Choose Pro",
+    cta: "Choose Plus",
   },
   {
     id: "pro",
-    name: "Master",
+    name: "Pro",
     price: "$40",
     period: "/month",
-    credits: 1600,
-    description: "Best for heavy monthly repair workflows",
+    credits: 2000,
+    description: "For frequent projects",
     features: [
-      "Unlimited visual analysis",
-      "Instant priority",
-      "Dedicated support",
-      "Project exports",
+      "Higher monthly credits",
+      "Full workspace usage",
+      "Priority queue",
     ],
     highlight: false,
-    cta: "Go Master",
+    cta: "Go Pro",
   },
-];
+] as const;
 
-const VALUE_POINTS = [
+const FAQ = [
   {
-    icon: DollarSign,
-    title: "Avoid service calls",
-    desc: "One plumber visit often costs more than a full month of Fixly.",
+    q: "How do credits work?",
+    a: "Credits are used for each repair turn. Photo-based requests use more credits than text-only requests.",
   },
   {
-    icon: Zap,
-    title: "Instant answers",
-    desc: "Get a diagnosis in minutes, not days.",
+    q: "Can I top up without a plan?",
+    a: "Yes. You can buy one-time credits anytime from this page.",
   },
   {
-    icon: Shield,
-    title: "Prevent future damage",
-    desc: "Catch issues early with clear safety checks.",
+    q: "Can I reopen old repairs?",
+    a: "Yes. Re-open any saved repair in My Repairs and continue from the same thread.",
   },
 ];
 
@@ -115,120 +106,148 @@ export default function PricingPage() {
   }, [confirmTopupCheckoutSession, searchParams]);
 
   return (
-    <div className="flex flex-1 flex-col overflow-y-auto bg-[var(--bg)]">
-      <section className="relative overflow-hidden border-b border-[var(--border)]">
+    <div className="flex flex-1 flex-col overflow-y-auto">
+      <section className="relative border-b border-[var(--border)] py-10 md:py-14">
         <div className="section-sheen absolute inset-0 opacity-70" />
-        <div className="relative mx-auto flex max-w-6xl flex-col gap-6 px-4 py-12 md:px-6 md:py-16">
-          <p className="text-xs font-semibold tracking-[0.3em] text-[var(--muted)] uppercase">
+        <div className="relative mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 md:px-6">
+          <p className="text-xs font-semibold tracking-[0.24em] text-[var(--muted)] uppercase">
             Pricing
           </p>
-          <h1 className="font-display text-3xl font-semibold text-white md:text-4xl">
-            Premium repair guidance, priced like a tool.
+          <h1 className="font-display max-w-3xl text-3xl font-semibold tracking-tight text-[var(--text)] md:text-5xl">
+            Premium repair guidance with transparent credit usage.
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-dim)] md:text-base">
-            Fixly replaces the uncertainty and cost of service calls with a
-            clear, structured repair workflow.
+            Pick a monthly plan or use top-ups when needed. Keep full control of
+            your repair workflow.
           </p>
           <div className="w-fit">
             <CreditsStatus />
           </div>
           {topupMessage ? (
-            <div className="glass-panel inline-flex w-fit rounded-xl px-4 py-2 text-sm text-[var(--text)]">
+            <div className="inline-flex w-fit rounded-full border border-[var(--border)] bg-white px-4 py-2 text-sm text-[var(--text-dim)]">
               {topupMessage}
             </div>
           ) : null}
         </div>
       </section>
 
-      <section className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-10 md:px-6">
-        <div className="grid gap-6 lg:grid-cols-3">
+      <section className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-8 md:px-6 md:py-10">
+        <div className="grid gap-4 md:grid-cols-3">
           {PLANS.map((plan) => (
-            <div
+            <article
               key={plan.id}
-              className={`relative flex flex-col rounded-3xl p-6 ring-1 transition-all ${
+              className={`rounded-3xl border p-5 shadow-[var(--shadow-soft)] ${
                 plan.highlight
-                  ? "bg-[var(--accent)]/10 shadow-[var(--shadow-glow)] ring-[var(--accent)]"
-                  : "bg-[var(--surface)] ring-[var(--border)]"
+                  ? "border-[var(--accent)]/45 bg-[var(--accent)]/10"
+                  : "border-[var(--border)] bg-white"
               }`}
             >
-              {plan.highlight && (
-                <span className="absolute top-5 right-5 rounded-full bg-[var(--accent)] px-3 py-1 text-[10px] font-semibold tracking-[0.2em] text-black uppercase">
+              {plan.highlight ? (
+                <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-[10px] font-semibold tracking-[0.18em] text-[#2b190a] uppercase">
                   Most popular
                 </span>
-              )}
-              <h3 className="text-lg font-semibold text-white">{plan.name}</h3>
-              <div className="mt-3 flex items-baseline gap-2 text-4xl font-semibold text-white">
+              ) : null}
+              <h2 className="mt-3 text-xl font-semibold text-[var(--text)]">
+                {plan.name}
+              </h2>
+              <p className="mt-1 text-4xl font-semibold tracking-tight text-[var(--text)]">
                 {plan.price}
-                <span className="text-sm font-normal text-[var(--muted)]">
+                <span className="ml-1 text-base font-normal text-[var(--text-dim)]">
                   {plan.period}
                 </span>
-              </div>
-              <p className="mt-3 text-sm text-[var(--text-dim)]">
-                {plan.credits} credits/mo • {plan.description}
+              </p>
+              <p className="mt-2 text-sm text-[var(--text-dim)]">
+                {plan.credits} credits monthly. {plan.description}.
               </p>
 
-              <ul className="mt-6 space-y-3 text-sm text-[var(--text)]">
+              <ul className="mt-4 space-y-2">
                 {plan.features.map((feature) => (
-                  <li key={feature} className="flex gap-2">
-                    <Check
-                      className={`h-5 w-5 ${
-                        plan.highlight ? "text-[var(--accent)]" : "text-white"
-                      }`}
-                    />
+                  <li
+                    key={feature}
+                    className="flex items-center gap-2 text-sm text-[var(--text-dim)]"
+                  >
+                    <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" />
                     {feature}
                   </li>
                 ))}
               </ul>
 
-              <div className="mt-6">
+              <div className="mt-5">
                 <PlanCheckoutButton
-                  plan={plan.id as "starter" | "plus" | "pro"}
+                  plan={plan.id}
                   label={plan.cta}
                   variant={plan.highlight ? "primary" : "secondary"}
                 />
               </div>
-            </div>
+            </article>
           ))}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
-          {VALUE_POINTS.map((point) => (
-            <div key={point.title} className="glass-panel rounded-2xl p-6">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface)] text-[var(--accent)]">
-                <point.icon className="h-5 w-5" />
-              </div>
-              <h4 className="mt-4 text-base font-semibold text-white">
-                {point.title}
-              </h4>
-              <p className="mt-2 text-sm text-[var(--text-dim)]">
-                {point.desc}
-              </p>
+        <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+          <div className="glass-panel rounded-3xl p-5">
+            <h3 className="text-lg font-semibold text-[var(--text)]">
+              Why teams choose Fixly
+            </h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {[
+                {
+                  icon: Zap,
+                  title: "Fast diagnosis",
+                  desc: "Start from a symptom and get a plan quickly.",
+                },
+                {
+                  icon: ShieldCheck,
+                  title: "Safety first",
+                  desc: "Know when DIY is safe and when to call a pro.",
+                },
+              ].map((item) => (
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-[var(--border)] bg-white p-4"
+                >
+                  <item.icon className="h-5 w-5 text-[var(--accent)]" />
+                  <p className="mt-2 text-sm font-semibold text-[var(--text)]">
+                    {item.title}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--text-dim)]">
+                    {item.desc}
+                  </p>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-
-        <div className="glass-panel-premium mx-auto w-full max-w-4xl rounded-3xl p-6">
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-center">
-            <div>
-              <h3 className="text-lg font-semibold text-white">
-                Need a one-time boost?
-              </h3>
-              <p className="text-sm text-[var(--text-dim)]">
-                Top up credits for a single repair session.
-              </p>
-            </div>
-            <div className="w-full max-w-[340px] justify-self-center lg:justify-self-end">
-              <TopUpCredits />
-            </div>
+            <p className="mt-4 text-sm text-[var(--text-dim)]">
+              Need proof first?{" "}
+              <Link
+                href="/reviews"
+                className="font-semibold text-[var(--accent)]"
+              >
+                See reviews
+              </Link>
+              .
+            </p>
           </div>
+
+          <TopUpCredits />
         </div>
 
-        <div className="glass-panel rounded-2xl p-6 text-sm text-[var(--text-dim)]">
-          Not sure which plan fits?{" "}
-          <Link href="/reviews" className="text-[var(--accent)]">
-            See real fixes
-          </Link>{" "}
-          or start with a single repair to experience the workflow.
+        <div className="glass-panel rounded-3xl p-5">
+          <h3 className="mb-3 inline-flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
+            <CircleHelp className="h-5 w-5 text-[var(--accent)]" />
+            FAQ
+          </h3>
+          <div className="space-y-2">
+            {FAQ.map((item) => (
+              <details
+                key={item.q}
+                className="rounded-2xl border border-[var(--border)] bg-white p-4"
+              >
+                <summary className="cursor-pointer text-sm font-semibold text-[var(--text)]">
+                  {item.q}
+                </summary>
+                <p className="mt-2 text-sm text-[var(--text-dim)]">{item.a}</p>
+              </details>
+            ))}
+          </div>
         </div>
       </section>
     </div>

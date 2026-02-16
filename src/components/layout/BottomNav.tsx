@@ -92,6 +92,19 @@ export function BottomNav() {
     window.dispatchEvent(new CustomEvent("fixly-context-open"));
   };
 
+  const handleLogoClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (pathname !== "/") {
+      setIsMenuOpen(false);
+      return;
+    }
+    event.preventDefault();
+    setIsMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (window.location.hash !== "#home") {
+      window.history.replaceState(null, "", "/#home");
+    }
+  };
+
   const accountLabel =
     !isHydrated || isLoading
       ? "Loading..."
@@ -122,11 +135,12 @@ export function BottomNav() {
       className="fixed top-0 right-0 left-0 z-50 md:hidden"
       suppressHydrationWarning
     >
-      <div className="mx-2 mt-2 rounded-2xl border border-white/10 bg-[var(--bg-elev)]/90 p-2 shadow-2xl backdrop-blur-xl">
+      <div className="mx-2 mt-2 rounded-2xl border border-[var(--border-light)] bg-[linear-gradient(180deg,rgba(255,255,255,0.97),rgba(255,255,255,0.92))] p-2 shadow-[0_16px_38px_-26px_rgba(255,122,26,0.6)] backdrop-blur-xl">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <Link
-              href="/"
+              href="/#home"
+              onClick={handleLogoClick}
               className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/80 px-2 py-0.5 text-white"
               aria-label="Go to home"
             >
@@ -164,7 +178,7 @@ export function BottomNav() {
               type="button"
               data-mobile-nav-trigger
               onClick={() => setIsMenuOpen((prev) => !prev)}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]/80 text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]/80 text-[var(--text)]"
               aria-label="Toggle menu"
             >
               {isMenuOpen ? (

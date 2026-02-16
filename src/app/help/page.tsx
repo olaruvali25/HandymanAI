@@ -166,10 +166,10 @@ export default function HelpPage() {
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[rgba(255,122,26,0.12)] via-transparent to-transparent opacity-80" />
         <Container>
           <div className="relative z-10 mx-auto max-w-3xl text-center">
-            <h1 className="font-display text-5xl font-semibold tracking-tight text-white sm:text-6xl">
+            <h1 className="font-display text-5xl font-semibold tracking-tight text-[var(--text)] sm:text-6xl">
               How can we help?
             </h1>
-            <p className="mt-6 text-lg leading-relaxed text-[var(--muted)] sm:text-xl">
+            <p className="mt-6 text-lg leading-relaxed text-[var(--text-dim)] sm:text-xl">
               Find answers to common questions about using Fixly, managing your
               credits, and staying safe during repairs.
             </p>
@@ -180,7 +180,7 @@ export default function HelpPage() {
       <section className="pb-24 lg:pb-32">
         <Container>
           <div className="mx-auto max-w-3xl">
-            <h2 className="font-display mb-12 text-3xl font-semibold text-white">
+            <h2 className="font-display mb-12 text-3xl font-semibold text-[var(--text)]">
               Frequently Asked Questions
             </h2>
             <HelpAccordion items={faqs} />
@@ -188,22 +188,22 @@ export default function HelpPage() {
         </Container>
       </section>
 
-      <div className="mx-auto h-px max-w-3xl bg-white/10" />
+      <div className="mx-auto h-px max-w-3xl bg-[var(--border)]" />
 
       <section className="py-24 lg:py-32">
         <Container>
           <div className="mx-auto max-w-3xl">
             <div className="mb-12 text-center">
-              <h2 className="font-display text-3xl font-semibold text-white">
+              <h2 className="font-display text-3xl font-semibold text-[var(--text)]">
                 Still have questions?
               </h2>
-              <p className="mt-4 text-[var(--muted)]">
+              <p className="mt-4 text-[var(--text-dim)]">
                 Can&apos;t find what you&apos;re looking for? Send us a message
                 and our team will get back to you as soon as possible.
               </p>
             </div>
 
-            <Card className="border-white/10 bg-white/[0.02] backdrop-blur-xl">
+            <Card className="border-[var(--border)] bg-white/90 backdrop-blur-xl">
               <CardContent className="p-8">
                 {formState === "success" ? (
                   <div className="py-12 text-center">
@@ -221,10 +221,10 @@ export default function HelpPage() {
                         <polyline points="20 6 9 17 4 12" />
                       </svg>
                     </div>
-                    <h3 className="text-xl font-semibold text-white">
+                    <h3 className="text-xl font-semibold text-[var(--text)]">
                       Message sent!
                     </h3>
-                    <p className="mt-2 text-[var(--muted)]">
+                    <p className="mt-2 text-[var(--text-dim)]">
                       Thanks for reaching out. We&apos;ll get back to you as
                       soon as possible.
                     </p>
@@ -242,7 +242,7 @@ export default function HelpPage() {
                       <div className="space-y-2">
                         <label
                           htmlFor="name"
-                          className="text-sm font-medium text-white"
+                          className="text-sm font-medium text-[var(--text)]"
                         >
                           Name
                         </label>
@@ -252,13 +252,13 @@ export default function HelpPage() {
                           required
                           value={name}
                           onChange={(event) => setName(event.target.value)}
-                          className="border-white/10 bg-white/5 text-white placeholder:text-white/20 focus:border-[var(--accent)]/50 focus:ring-[var(--accent)]/20"
+                          className="border-[var(--border)] bg-[var(--surface)] text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)]/50 focus:ring-[var(--accent)]/20"
                         />
                       </div>
                       <div className="space-y-2">
                         <label
                           htmlFor="email"
-                          className="text-sm font-medium text-white"
+                          className="text-sm font-medium text-[var(--text)]"
                         >
                           Email
                         </label>
@@ -269,14 +269,14 @@ export default function HelpPage() {
                           required
                           value={email}
                           onChange={(event) => setEmail(event.target.value)}
-                          className="border-white/10 bg-white/5 text-white placeholder:text-white/20 focus:border-[var(--accent)]/50 focus:ring-[var(--accent)]/20"
+                          className="border-[var(--border)] bg-[var(--surface)] text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)]/50 focus:ring-[var(--accent)]/20"
                         />
                       </div>
                     </div>
                     <div className="space-y-2">
                       <label
                         htmlFor="message"
-                        className="text-sm font-medium text-white"
+                        className="text-sm font-medium text-[var(--text)]"
                       >
                         Message
                       </label>
@@ -286,7 +286,7 @@ export default function HelpPage() {
                         rows={5}
                         value={message}
                         onChange={(event) => setMessage(event.target.value)}
-                        className="flex w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-white/20 focus:border-[var(--accent)]/50 focus:ring-2 focus:ring-[var(--accent)]/20 focus:outline-none"
+                        className="flex w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)]/50 focus:ring-2 focus:ring-[var(--accent)]/20 focus:outline-none"
                         placeholder="How can we help you?"
                       />
                     </div>

@@ -74,6 +74,29 @@ type InvoiceWithExtras = Stripe.Invoice & {
   subscription_details?: { metadata?: { userId?: string } };
 };
 
+const TOPUP_CENTS_PER_100_CREDITS = 400;
+const TOPUP_CREDITS_BLOCK = 100;
+
+const getTopupCreditsFromSession = (session: Stripe.Checkout.Session) => {
+  const metadataCredits = Number(session.metadata?.credits ?? 0);
+  if (Number.isFinite(metadataCredits) && metadataCredits > 0) {
+    return Math.round(metadataCredits);
+  }
+
+  const paidCents =
+    typeof session.amount_subtotal === "number"
+      ? session.amount_subtotal
+      : typeof session.amount_total === "number"
+        ? session.amount_total
+        : 0;
+  if (!Number.isFinite(paidCents) || paidCents <= 0) return 0;
+
+  // 100 credits per $4.
+  return Math.round(
+    (paidCents / TOPUP_CENTS_PER_100_CREDITS) * TOPUP_CREDITS_BLOCK,
+  );
+};
+
 export const createTopupCheckoutSession = action({
   args: { credits: v.number() },
   handler: async (ctx, args): Promise<string | null> => {
@@ -158,7 +181,7 @@ export const confirmTopupCheckoutSession = action({
       throw new Error("Checkout session does not belong to this user");
     }
 
-    const credits = Number(session.metadata?.credits ?? 0);
+    const credits = getTopupCreditsFromSession(session);
     if (!Number.isFinite(credits) || credits <= 0) {
       return { applied: false, reason: "missing_credits_metadata" };
     }
@@ -295,7 +318,7 @@ export const handleWebhook = internalAction({
       );
 
       if (session.mode === "payment" && userId) {
-        const credits = Number(session.metadata?.credits ?? 0);
+        const credits = getTopupCreditsFromSession(session);
         if (Number.isFinite(credits) && credits > 0) {
           await ctx.runMutation(internal.credits.applyTopupFromStripe, {
             userId,

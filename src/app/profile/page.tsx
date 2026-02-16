@@ -8,23 +8,8 @@ import { useEntitlementsQuery } from "@/lib/queries/entitlements";
 import { api } from "@convex/_generated/api";
 import Container from "@/components/Container";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-
-type Invoice = {
-  id: string;
-  date: string;
-  amount: string;
-  status: string;
-  href: string;
-};
 
 const formatDate = (value?: number) => {
   if (!value) return "";
@@ -41,9 +26,7 @@ export default function ProfilePage() {
   const { data: entitlements } = useEntitlementsQuery();
   const createPortalSession = useAction(api.stripe.createCustomerPortalSession);
   const [isManagingBilling, setIsManagingBilling] = useState(false);
-
   const createdAt = useMemo(() => formatDate(user?._creationTime), [user]);
-  const invoices: Invoice[] = [];
   const hasStripeCustomer = Boolean(user?.stripeCustomerId);
 
   const handleManageBilling = async () => {
@@ -55,11 +38,7 @@ export default function ProfilePage() {
         return;
       }
       const url = await createPortalSession({});
-      if (url) {
-        window.location.href = url;
-        return;
-      }
-      window.location.href = "/pricing";
+      window.location.href = url || "/pricing";
     } catch {
       window.location.href = "/pricing";
     } finally {
@@ -69,224 +48,134 @@ export default function ProfilePage() {
 
   if (!isLoading && !isAuthenticated) {
     return (
-      <div className="bg-[var(--bg)]">
-        <Container>
-          <div className="py-16">
-            <h1 className="font-display text-3xl font-semibold text-white">
-              Account
-            </h1>
-            <p className="mt-3 text-[var(--text-dim)]">
-              Please log in to view your profile.
-            </p>
-            <div className="mt-6">
-              <Link
-                href="/login"
-                className="inline-flex items-center justify-center rounded-full bg-[var(--accent)] px-6 py-3 text-sm font-semibold text-black transition hover:bg-[var(--accent-soft)]"
-              >
-                Log in
-              </Link>
-            </div>
-          </div>
-        </Container>
+      <div className="flex flex-1 items-center justify-center px-4">
+        <div className="glass-panel-premium max-w-md rounded-3xl p-6 text-center">
+          <h1 className="font-display text-2xl font-semibold text-[var(--text)]">
+            Account
+          </h1>
+          <p className="mt-2 text-sm text-[var(--text-dim)]">
+            Log in to view your profile and billing details.
+          </p>
+          <Link
+            href="/login"
+            className="mt-5 inline-flex h-11 items-center rounded-full bg-[var(--accent)] px-5 text-sm font-semibold text-[#2b190a]"
+          >
+            Log in
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (isLoading) {
     return (
-      <div className="bg-[var(--bg)]">
-        <Container>
-          <div className="py-12">
-            <div className="flex items-center gap-3">
-              <h1 className="font-display text-3xl font-semibold text-white">
-                Account
-              </h1>
-              <Spinner className="text-[var(--accent)]" />
-            </div>
-
-            <div className="mt-8 grid gap-6">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <Card
-                  key={`profile-skeleton-${index}`}
-                  className="border-[var(--border)] bg-[var(--bg-elev)]/60"
-                >
-                  <CardHeader>
-                    <Skeleton className="h-5 w-32 bg-white/10" />
-                    <Skeleton className="h-4 w-64 bg-white/10" />
-                  </CardHeader>
-                  <CardContent className="grid gap-3">
-                    <Skeleton className="h-4 w-full bg-white/10" />
-                    <Skeleton className="h-4 w-5/6 bg-white/10" />
-                    <Skeleton className="h-4 w-2/3 bg-white/10" />
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </div>
-        </Container>
+      <div className="flex flex-1 items-center justify-center">
+        <Spinner className="text-[var(--accent)]" />
       </div>
     );
   }
 
   return (
-    <div className="bg-[var(--bg)]">
+    <div className="flex flex-1 overflow-y-auto">
       <Container>
-        <div className="py-12">
-          <div className="flex flex-col gap-3">
-            <h1 className="font-display text-3xl font-semibold text-white">
-              Account
-            </h1>
-            <p className="text-sm text-[var(--text-dim)]">
-              Manage your plan, credits, and billing details.
+        <div className="py-8 md:py-10">
+          <div className="mb-6">
+            <p className="text-xs font-semibold tracking-[0.24em] text-[var(--muted)] uppercase">
+              Profile
             </p>
+            <h1 className="font-display mt-2 text-3xl font-semibold tracking-tight text-[var(--text)] md:text-4xl">
+              Account settings
+            </h1>
           </div>
 
-          <div className="mt-8 grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-            <div className="space-y-6">
-              <Card className="border-[var(--border)] bg-[var(--bg-elev)]/60">
-                <CardHeader>
-                  <CardTitle className="text-white">Account details</CardTitle>
-                  <CardDescription>
-                    Your profile and sign-in information.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-3 text-sm text-white/80">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">Name</span>
-                    <span>{user?.name || "-"}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">Email</span>
-                    <span>{user?.email || "-"}</span>
-                  </div>
-                  {createdAt ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[var(--muted)]">Created</span>
-                      <span>{createdAt}</span>
-                    </div>
-                  ) : null}
-                </CardContent>
-              </Card>
+          <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+            <Card className="border-[var(--border)] bg-white shadow-[var(--shadow-soft)]">
+              <CardHeader>
+                <CardTitle className="text-[var(--text)]">
+                  Account details
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm text-[var(--text-dim)]">
+                <DetailRow label="Name" value={user?.name || "-"} />
+                <DetailRow label="Email" value={user?.email || "-"} />
+                {createdAt ? (
+                  <DetailRow label="Created" value={createdAt} />
+                ) : null}
+              </CardContent>
+            </Card>
 
-              <Card className="border-[var(--border)] bg-[var(--bg-elev)]/60">
-                <CardHeader>
-                  <CardTitle className="text-white">Plan & billing</CardTitle>
-                  <CardDescription>
-                    View your plan and manage billing.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-4 text-sm text-white/80">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[var(--muted)]">Current plan</span>
-                    <span>No active plan</span>
-                  </div>
-                  <div className="flex flex-wrap gap-3">
-                    <Button
-                      className="bg-[var(--accent)] text-black"
-                      onClick={handleManageBilling}
-                      disabled={isManagingBilling}
-                    >
-                      Manage billing
-                    </Button>
-                    <Button asChild className="bg-orange-500 text-black">
-                      <Link href="/pricing">View pricing</Link>
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+            <Card className="border-[var(--border)] bg-white shadow-[var(--shadow-soft)]">
+              <CardHeader>
+                <CardTitle className="text-[var(--text)]">Credits</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-3xl font-semibold text-[var(--text)]">
+                  {typeof entitlements?.credits === "number"
+                    ? entitlements.credits
+                    : "-"}
+                </p>
+                <p className="text-sm text-[var(--text-dim)]">
+                  credits available
+                </p>
+                <Button
+                  asChild
+                  className="mt-4 bg-[var(--accent)] text-[#2b190a]"
+                >
+                  <Link href="/pricing?topup=1">Get credits</Link>
+                </Button>
+              </CardContent>
+            </Card>
 
-              <Card className="border-[var(--border)] bg-[var(--bg-elev)]/60">
-                <CardHeader>
-                  <CardTitle className="text-white">
-                    Payment & invoices
-                  </CardTitle>
-                  <CardDescription>
-                    Billing history and receipts.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-4 text-sm text-white/80">
-                  {invoices.length > 0 ? (
-                    <div className="grid gap-3">
-                      {invoices.map((invoice) => (
-                        <div
-                          key={invoice.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/20 px-4 py-3"
-                        >
-                          <div>
-                            <div className="text-white">{invoice.date}</div>
-                            <div className="text-xs text-[var(--muted)]">
-                              {invoice.amount} · {invoice.status}
-                            </div>
-                          </div>
-                          <Link
-                            href={invoice.href}
-                            className="text-xs font-semibold text-[var(--accent)]"
-                          >
-                            Receipt
-                          </Link>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-[var(--muted)]">
-                      Invoices and payment methods appear once you have an
-                      active plan.
-                    </div>
-                  )}
+            <Card className="border-[var(--border)] bg-white shadow-[var(--shadow-soft)]">
+              <CardHeader>
+                <CardTitle className="text-[var(--text)]">
+                  Billing and plan
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4 text-sm text-[var(--text-dim)]">
+                <p>Manage subscription details and one-time purchases.</p>
+                <div className="flex flex-wrap gap-2">
                   <Button
-                    className="bg-[var(--accent)] text-black"
+                    className="bg-[var(--accent)] text-[#2b190a]"
                     onClick={handleManageBilling}
                     disabled={isManagingBilling}
                   >
                     Manage billing
                   </Button>
-                </CardContent>
-              </Card>
-            </div>
-
-            <div className="space-y-6">
-              <Card className="border-[var(--border)] bg-[var(--bg-elev)]/60">
-                <CardHeader>
-                  <CardTitle className="text-white">Credits</CardTitle>
-                  <CardDescription>
-                    Your balance for Fixly sessions.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <div className="text-3xl font-semibold text-white">
-                      {typeof entitlements?.credits === "number"
-                        ? entitlements.credits
-                        : "-"}
-                    </div>
-                    <div className="text-sm text-[var(--muted)]">credits</div>
-                  </div>
-                  <Button asChild className="bg-orange-500 text-black">
-                    <Link href="/pricing?topup=1">Get credits</Link>
+                  <Button asChild variant="outline">
+                    <Link href="/pricing">View pricing</Link>
                   </Button>
-                </CardContent>
-              </Card>
+                </div>
+              </CardContent>
+            </Card>
 
-              <Card className="border-[var(--border)] bg-[var(--bg-elev)]/60">
-                <CardHeader>
-                  <CardTitle className="text-white">Repair history</CardTitle>
-                  <CardDescription>
-                    Keep a record of your fixes.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="text-sm text-[var(--text-dim)]">
-                  Re-open any session and continue where you left off.
-                  <div className="mt-4">
-                    <Button asChild variant="outline">
-                      <Link href="/history">View repairs</Link>
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+            <Card className="border-[var(--border)] bg-white shadow-[var(--shadow-soft)]">
+              <CardHeader>
+                <CardTitle className="text-[var(--text)]">
+                  Preferences
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm text-[var(--text-dim)]">
+                <p>
+                  Keep your repair history organized and continue past threads.
+                </p>
+                <Button asChild variant="outline">
+                  <Link href="/history">Open My Repairs</Link>
+                </Button>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </Container>
+    </div>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="text-[var(--muted)]">{label}</span>
+      <span className="text-[var(--text)]">{value}</span>
     </div>
   );
 }

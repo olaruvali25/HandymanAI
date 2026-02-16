@@ -242,7 +242,7 @@ export function HeroSection() {
           transition={{ duration: 0.45 }}
           className="font-display max-w-4xl text-4xl font-semibold tracking-tight text-[#1f2a35] sm:text-5xl lg:text-6xl"
         >
-          {firstName ? `Hey ${firstName}, ` : ""}
+          {firstName ? `Hey ${firstName}! ` : ""}
           What needs{" "}
           <span className="bg-gradient-to-b from-[#ff8a2f] via-[#ff7a1a] to-[#ffb072] bg-clip-text text-transparent italic">
             fixing
@@ -367,7 +367,7 @@ export function HeroSection() {
 
           <div
             ref={suggestionAreaRef}
-            className="relative mt-4 -mx-4 overflow-hidden sm:mx-0"
+            className="relative -mx-4 mt-4 overflow-hidden sm:mx-0"
           >
             <div className="animate-chip-carousel flex w-max items-center gap-2 px-4 hover:[animation-play-state:paused] sm:px-0">
               {scrollingSuggestions.map((item, index) => (
